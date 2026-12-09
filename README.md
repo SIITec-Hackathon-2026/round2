@@ -2,9 +2,17 @@
 
 รอบชิงชนะเลิศ On-site (12–13 ธ.ค. 2569): ชุดเครื่องมือ **กล้อง + Arduino + AI (OWLv2)** ใช้จาก notebook เดียว เตรียมเครื่องให้พร้อมก่อนวันงาน
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SIITec-Hackathon-2026/round2/blob/main/round2.ipynb)
+
+เปิด `round2.ipynb` → กด ▶ ที่เซลล์เดียวของโน้ตบุ๊ก ได้หน้าจอแบบ editor เหมือนรอบคัดเลือก:
+ซ้ายมีแท็บ **วิธีใช้** กับสองไฟล์ `prompts.txt` (สิ่งที่ให้ AI หา) และ `script.py` (`my_filter`, `my_control`, `my_draw`) ·
+ขวาคือภาพสดจากกล้อง + แผงทดสอบ Arduino · ล่างคือผลและข้อผิดพลาด · กด **Run** หรือ Ctrl+Enter
+
+### ตรวจเครื่องก่อนวันงาน
+
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SIITec-Hackathon-2026/round2/blob/main/check.ipynb)
 
-เปิด `check.ipynb` แล้วรันทีละเซลล์ ทุกเซลล์ต้องขึ้น **ผ่าน** ก่อนวันงาน
+`check.ipynb` — รันทีละเซลล์ ทุกเซลล์ต้องขึ้น **ผ่าน** (กล้อง, Arduino, AI)
 
 ใช้ได้ 2 แบบ **โค้ดเหมือนกันทุกบรรทัด**
 
@@ -14,7 +22,7 @@
 | กล้อง + Arduino | ราว 1–3 รอบ/วินาที (ผ่านเบราว์เซอร์ ขึ้นกับเน็ต) | ราว 30 รอบ/วินาที |
 | AI (OWLv2) | GPU ของ Colab ถ้าได้ · ถ้าไม่ได้ GPU ช้ามาก (ราว 20 วินาที/ภาพ) | การ์ดจอ NVIDIA ราว 0.1 วินาที/ภาพ · ไม่มีการ์ดจอ หลายวินาที/ภาพ |
 
-## ใช้ยังไง
+## เขียนเองใน notebook (ไม่ใช้หน้าจอ)
 
 ```python
 from siitec_io import open_camera, open_arduino, load_owl, draw, Screen
@@ -44,10 +52,10 @@ screen.show(draw(img, found))
 
 ## แบบที่ 1: Colab
 
-กดปุ่ม **Open in Colab** ด้านบน **ด้วย Chrome หรือ Edge** (Safari/Firefox ใช้พอร์ต USB ไม่ได้) แล้วรันทีละเซลล์
+กดปุ่ม **Open in Colab** ด้านบน **ด้วย Chrome หรือ Edge** (Safari/Firefox ใช้พอร์ต USB ไม่ได้)
 
 - ครั้งแรก Colab จะถามสิทธิ์ใช้กล้องและพอร์ต (Serial): กด **Accept** แล้ว **รันเซลล์นั้นใหม่**
-- ครั้งแรกบนเครื่องนั้น กดปุ่ม **เลือกพอร์ต Arduino** แล้วเลือกบอร์ด ครั้งต่อไปไม่ต้องเลือก
+- ครั้งแรกบนเครื่องนั้น กดปุ่ม **เชื่อมต่อ Arduino** (บนภาพ) หรือ **เลือกพอร์ต Arduino** (check.ipynb) แล้วเลือกบอร์ด ครั้งต่อไปไม่ต้องเลือก
 - Arduino จะรีสตาร์ตทุกครั้งที่เริ่มเซลล์ใหม่ที่ใช้มัน (ราว 2 วินาที) ไม่ใช่ข้อผิดพลาด
 - เลือก Runtime > Change runtime type > T4 GPU
 
@@ -58,9 +66,9 @@ screen.show(draw(img, found))
 1. ติดตั้ง **Python 3.12** จาก [python.org](https://www.python.org/downloads/windows/) ติ๊ก **Add python.exe to PATH** ตอนติดตั้ง
 2. หน้านี้กด **Code > Download ZIP** แล้วแตกไฟล์ไว้ในโฟลเดอร์ที่ชื่อไม่มีภาษาไทยและไม่มีเว้นวรรค เช่น `C:\siitec`
 3. ดับเบิลคลิก **`setup.bat`** รอจนขึ้น `[OK] Done`
-4. ดับเบิลคลิก **`start.bat`** Jupyter จะเปิด `check.ipynb` ในเบราว์เซอร์ รันทีละเซลล์ ทุกเซลล์ต้องขึ้น **ผ่าน**
+4. ดับเบิลคลิก **`start.bat`** Jupyter จะเปิด `round2.ipynb` ในเบราว์เซอร์ กด ▶ · ตรวจเครื่องด้วย `check.ipynb` (เปิดจากแถบไฟล์ด้านซ้าย)
 
-Mac / Linux: `python3 -m venv .venv && .venv/bin/pip install torch torchvision -r requirements.txt && .venv/bin/jupyter lab check.ipynb`
+Mac / Linux: `python3 -m venv .venv && .venv/bin/pip install torch torchvision -r requirements.txt && .venv/bin/jupyter lab round2.ipynb`
 
 ## ถ้ามีปัญหา
 
