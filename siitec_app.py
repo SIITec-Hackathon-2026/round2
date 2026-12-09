@@ -943,9 +943,14 @@ class App:
             self.device = "CPU"
             lines.append(_ic("triangle-alert", "fa") + " ไม่มี GPU — AI ช้า (หลายวินาทีต่อภาพ)"
                          + (" · Colab: <b>Runtime ▸ Change runtime type ▸ T4 GPU</b>" if self.colab else ""))
-        try:
+        try:                                  # no download bars or token warnings above the screen
+            import logging
+            import warnings
             from transformers.utils import logging as tl
             tl.disable_progress_bar()
+            tl.set_verbosity_error()
+            logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
+            warnings.filterwarnings("ignore", message=".*unauthenticated.*")
         except Exception:
             pass
         self.owl = step("โหลดโมเดล OWLv2 (ครั้งแรกดาวน์โหลดราว 600 MB)", sio.load_owl)
