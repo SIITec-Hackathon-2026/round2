@@ -1266,7 +1266,7 @@ class App:
         if self.pics:
             return True
         for d in (self.folder / "pictures", Path(__file__).resolve().parent / "pictures"):
-            if d.is_dir():
+            if d.is_dir() and not self.colab:     # Colab: always the repo's list, below
                 self.pics = sorted(d.glob("*.jpg"))
                 if self.pics:
                     return True
