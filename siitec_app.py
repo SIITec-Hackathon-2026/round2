@@ -14,7 +14,9 @@ import base64
 import collections
 import html
 import io
+import inspect
 import json
+import re
 import sys
 import threading
 import time
@@ -327,9 +329,14 @@ def _button(text, primary=False, icon=None):
     return b
 
 
-PROMPTS_TEMPLATE = """# สิ่งที่ให้ AI หา: ภาษาอังกฤษ บรรทัดละอย่าง
-# หลัง # = หมายเหตุ ไม่ถูกใช้
+PROMPTS_TEMPLATE = """# คำค้นภาษาอังกฤษ บรรทัดละแบบ ใต้ [ชื่อแบบ] (หลายคำต่อแบบได้ AI ใช้คำที่ได้คะแนนสูงสุด)
+# ขึ้นต้นด้วย -  = "ไม่ใช่สิ่งนี้"    ·    หลัง # = หมายเหตุ ไม่ถูกใช้
+# เกณฑ์ความมั่นใจตั้งใน script.py
+
+[grille]                  # ตะแกรงเซนเซอร์อัลตราโซนิก
 a speaker grille
+
+[board]                   # ตัวแผงวงจร
 a circuit board
 """
 
@@ -337,54 +344,106 @@ SCRIPT_TEMPLATE = '''import time
 import numpy as np
 import cv2
 
-THRESHOLD = 0.2      # กรอบที่ AI มั่นใจต่ำกว่านี้ ตัดทิ้ง (0 ถึง 1)
+# เกณฑ์ความมั่นใจของแต่ละแบบ (0 ถึง 1) — กรอบที่คะแนนต่ำกว่านี้ถูกตัดทิ้ง
+THRESHOLD = {
+    "grille": 0.2,
+    "board":  0.3,
+}
+DEFAULT_THRESHOLD = 0.2   # แบบที่ไม่มีใน THRESHOLD (เพิ่ม [ชื่อแบบ] ใหม่ใน prompts.txt)
+
+
+# ตัวเลขสำหรับ my_filter — ลองปรับแล้วกด Run ดูผล
+MIN_SIZE = 0.001    # กรอบเล็กกว่านี้ ตัดทิ้ง (สัดส่วนของพื้นที่ภาพ 0 ถึง 1)
+MAX_SIZE = 0.9      # กรอบใหญ่กว่านี้ ตัดทิ้ง
+MAX_BOXES = 10      # แต่ละภาพเก็บไม่เกินกี่กรอบ (คะแนนสูงก่อน)
+OVERLAP = 1.0       # กรอบที่ทับกรอบที่เก็บแล้วเกินนี้ (IoU 0 ถึง 1) ตัดทิ้ง · 1.0 = ปิดไว้
+                    # แต่ละแบบคิดคะแนนแยกกัน จุดเดียวกันจึงขึ้นได้หลายแบบ ลอง 0.5 = จุดเดียวเหลือแบบเดียว
+
+
+def iou(a, b):
+    \"\"\"กรอบ a กับ b ทับกันแค่ไหน: 0 = ไม่ทับเลย, 1 = ทับกันพอดี\"\"\"
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    inter = w * h
+    area_a = (a[2] - a[0]) * (a[3] - a[1])
+    area_b = (b[2] - b[0]) * (b[3] - b[1])
+    return inter / (area_a + area_b - inter)
 
 
 def my_preprocess(image):
-    """ปรับภาพก่อนให้ AI ดู — เรียกทุกภาพที่ AI ดู (ไม่อยากปรับ: return image เฉย ๆ)
+    \"\"\"ใหม่รอบนี้: ปรับภาพก่อนให้ AI ดู — เรียกทุกภาพที่ AI ดู (ไม่อยากปรับ: return image เฉย ๆ)
     image  : ภาพจากกล้อง (numpy RGB  สูง x กว้าง x 3)
     คืนค่า : ภาพที่ให้ AI ดู  ขาวดำก็ได้ · ย่อหรือขยายทั้งภาพ กรอบจะถูกปรับกลับให้ตรงภาพจริงเอง
              ตัดเฉพาะส่วน: return image[y0:y1, x0:x1], x0, y0   (บอกจุดที่ตัด กรอบจะถูกเลื่อนกลับให้ตรงภาพจริง)
     ตัวอย่าง:  return cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)                 # ขาวดำ
               return cv2.convertScaleAbs(image, alpha=1.5, beta=10)           # เพิ่มความต่างและความสว่าง
-    """
+    \"\"\"
     return image
 
 
 def my_filter(image, detections):
-    """เลือกกรอบที่จะเก็บ — เรียกทุกภาพที่ AI ดู
-    image      : ภาพจากกล้อง (numpy RGB  สูง x กว้าง x 3)
-    detections : [{"label": "a cup", "score": 0.42, "box": [x1, y1, x2, y2]}, ...]
-                 label = คำใน prompts.txt    score = AI มั่นใจแค่ไหน (0 ถึง 1)
-    คืนค่า     : list ของกรอบที่เก็บ
-    """
-    return [d for d in detections if d["score"] >= THRESHOLD]
+    \"\"\"เลือกกรอบที่จะเก็บไว้ — เรียกทีละภาพ (เหมือนรอบคัดเลือก)
+    image      : ภาพ (numpy RGB  สูง x กว้าง x 3)
+    detections : [{"label": "grille", "score": 0.31, "box": [x1, y1, x2, y2]}, ...]   label = [ชื่อแบบ] ใน prompts.txt
+    คืนค่า     : list ของกรอบที่เก็บ (หน้าตาเหมือน detections · ใส่ค่าเพิ่มในกรอบได้ เช่น d["bright"] = ...)
+    \"\"\"
+    h, w = image.shape[:2]
+    keep = []
+    for d in detections:
+        x1, y1, x2, y2 = d["box"]
+        size = (x2 - x1) * (y2 - y1) / (w * h)       # กรอบนี้ใหญ่แค่ไหน เทียบกับทั้งภาพ
+
+        if d["score"] < THRESHOLD.get(d["label"], DEFAULT_THRESHOLD):   # 1) คะแนนต่ำกว่าเกณฑ์ของแบบนั้น
+            continue
+        if size < MIN_SIZE:                          # 2) กรอบเล็กจิ๋ว
+            continue
+        if size > MAX_SIZE:                          # 3) กรอบใหญ่เกือบทั้งภาพ
+            continue
+        keep.append(d)
+
+    keep.sort(key=lambda d: d["score"], reverse=True)    # 4) คะแนนมากก่อน
+
+    final = []
+    for d in keep:                                       # 5) ทับกรอบที่เก็บแล้ว (คนละแบบก็นับ)
+        if any(iou(d["box"], k["box"]) > OVERLAP for k in final):
+            continue                                     #    แปลว่าเป็นจุดเดิม ตัดทิ้ง
+        final.append(d)
+    return final[:MAX_BOXES]                             # 6) เก็บแค่ MAX_BOXES กรอบแรก
+
+    # ไอเดียต่อ: ดูสีในกรอบ image[int(y1):int(y2), int(x1):int(x2)] · ตำแหน่งของกรอบในบอร์ด
+    #           · หาตัวบอร์ดก่อน แล้วดูชิ้นส่วนในกรอบบอร์ดด้วย OpenCV
 
 
 def my_control(found, sensors):
-    """ตัดสิน OK / NG แล้วสั่งไฟ Arduino — เรียกต่อจาก my_filter ทุกภาพ
+    \"\"\"ใหม่รอบนี้: ตัดสิน OK / NG แล้วสั่งไฟ Arduino — เรียกต่อจาก my_filter ทุกภาพ
     found   : กรอบที่ my_filter เก็บไว้ (แต่ละกรอบมี "label" "score" "box" และค่าที่ my_filter ใส่เพิ่ม)
     sensors : ค่าจากบอร์ด  sensors["A0"] ปุ่มหมุน 0-1023 · sensors["D2"] ปุ่มกด 0/1 ...
-    คืนค่า  : list ของคำสั่ง (คำสั่งเดิมซ้ำ ไม่ส่งซ้ำ)
+    คืนค่า  : list ของคำสั่ง (คำสั่งเดิมซ้ำ ไม่ส่งซ้ำ · กด Run / Stop ไฟดับให้เอง)
     รหัสไฟ  : OK  ไฟแดงดับ "LED R 0" + "RGB 0 255 0" (เขียว)
               NG  ไฟแดงติด "LED R 1" + RGB บอกชิ้นที่หาย: ตะแกรงเซนเซอร์ 255 0 0 · ชิป IC 0 0 255
                   trimpot / หลอด IR 255 255 0 · ช่อง micro USB 255 0 255
-    """
-    grilles = [d for d in found if d["label"] == "a speaker grille"]
+    \"\"\"
+    grilles = [d for d in found if d["label"] == "grille"]
     if len(grilles) >= 2:                       # ตัวอย่างเท่านั้น: ดูแค่ตะแกรง 2 อัน (ยังไม่พอสำหรับโจทย์จริง)
         return ["LED R 0", "RGB 0 255 0"]       # OK
     return ["LED R 1", "RGB 255 0 0"]           # NG
 
 
-def my_draw(image, found):
-    """วาดผลบนภาพด้วย OpenCV แล้วคืนภาพ (RGB) — เรียกทุกภาพที่แสดง ไม่มีผลกับการสั่ง Arduino"""
+def my_draw(image, found, answers):
+    \"\"\"วาดผลลัพธ์ด้วย OpenCV แล้วคืนภาพ (RGB) — เหมือนรอบคัดเลือก ไม่มีผลกับการสั่ง Arduino
+    found : กรอบที่เก็บไว้    answers : คำตอบ (รอบนี้เป็นภาพสด จึงว่างเสมอ)
+    \"\"\"
     img = image.copy()
-    for d in found:
+    t = max(2, img.shape[0] // 300)                  # ความหนาเส้นตามขนาดภาพ
+    for d in found:                                  # ที่หาเจอ: กรอบส้ม + ชื่อ + คะแนน
         x1, y1, x2, y2 = map(int, d["box"])
         color = (255, 140, 0)                        # (R, G, B)
-        cv2.rectangle(img, (x1, y1), (x2, y2), color, 2)
-        cv2.putText(img, f'{d["label"]} {d["score"]:.2f}', (x1, max(16, y1 - 6)),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2, cv2.LINE_AA)
+        cv2.rectangle(img, (x1, y1), (x2, y2), color, t)
+        text = d["label"] + f' {d["score"]:.2f}'
+        cv2.putText(img, text, (x1, max(20, y1 - 8)), cv2.FONT_HERSHEY_SIMPLEX,
+                    t / 4, color, max(1, t // 2), cv2.LINE_AA)
     return img
 '''
 
@@ -408,7 +467,8 @@ GUIDE = """<div class="guide">
 
 <h3>เริ่ม</h3>
 <ol>
-<li><b>prompts.txt</b> — พิมพ์สิ่งที่อยากให้ AI หา เป็นภาษาอังกฤษ บรรทัดละอย่าง เช่น <code>a red pen</code></li>
+<li><b>prompts.txt</b> — เหมือนรอบคัดเลือก: <code>[ชื่อ]</code> แล้วตามด้วยคำค้นภาษาอังกฤษ บรรทัดละคำ (หลายคำต่อหัวข้อได้
+  AI ใช้คำที่ได้คะแนนสูงสุด) · ขีดหน้าคำ <code>- ...</code> = ไม่ใช่สิ่งนี้ · <code>label</code> ของกรอบ = ชื่อหัวข้อ</li>
 <li><b>script.py</b> — แก้ <code>my_preprocess</code>, <code>my_filter</code>, <code>my_control</code>, <code>my_draw</code> (มีตัวอย่างให้แก้ต่อ) ·
   โหมด<b>ถ่ายทีละภาพ</b> ภาพที่ถ่ายคือภาพที่ AI เห็นหลัง <code>my_preprocess</code></li>
 <li>กด <b>Run</b> หรือ <b>Ctrl+Enter</b> — เริ่มทำงานด้วยโค้ดล่าสุด · แก้โค้ดแล้วกด Run อีกครั้งได้เลย ·
@@ -436,7 +496,7 @@ GUIDE = """<div class="guide">
 <li>เหนือภาพมีสองแบบ: <b>ต่อเนื่อง</b> AI ดูภาพไปเรื่อย ๆ · <b>ทีละภาพ</b> AI ดูเฉพาะตอนกดปุ่ม <b>ถ่าย</b> ภาพสดยังขึ้นให้เล็ง ผลของภาพที่ถ่ายขึ้นข้าง ๆ และคำสั่งถูกส่งทุกครั้งที่ถ่าย</li>
 <li>AI ช้า (ไม่มีการ์ดจอ หรือบน Colab): ภาพสดยังลื่น กรอบที่เห็นมาจากภาพที่ AI ดูล่าสุด ค้างไว้จนผลใหม่มา</li>
 <li>แก้พังไม่ต้องกลัว: ข้อผิดพลาดขึ้นในแถบ Output พร้อมเลขบรรทัด · ปุ่ม <b>โค้ดตั้งต้น</b> เอา script.py แบบแรกกลับมา</li>
-<li>แต่ละกรอบได้คำเดียว คือคำที่คะแนนสูงสุด คำใน prompts.txt จึงแย่งกรอบกันได้ · ชิ้นเล็ก ๆ AI อาจหาไม่เจอ ลองให้ AI หาตัวบอร์ด
+<li>แต่ละหัวข้อคิดคะแนนแยกกัน ที่เดียวกันอาจขึ้นได้หลายหัวข้อ · ชิ้นเล็ก ๆ AI อาจหาไม่เจอ ลองให้ AI หาตัวบอร์ด
   แล้วใช้ numpy / OpenCV ดูภาพในกรอบนั้นเอง</li>
 <li><code>my_filter</code> ใส่ค่าเพิ่มในกรอบได้ เช่น <code>d["bright"] = ...</code> แล้วใช้ต่อใน <code>my_control</code> ได้</li>
 <li><code>my_preprocess</code> ตัดเฉพาะส่วน: <code>return image[y0:y1, x0:x1], x0, y0</code> กรอบจะถูกเลื่อนกลับให้ตรงภาพจริง</li>
@@ -450,19 +510,50 @@ GUIDE = """<div class="guide">
 
 
 def parse_prompts(text):
-    """prompts.txt -> ([prompt, ...], [(line, message), ...])."""
-    out, errors = [], []
+    """prompts.txt, as in round 1 -> (Prompts, [(line, message), ...]).
+    [label] starts a heading; the words under it are that label's (the AI uses the best one at each spot);
+    "- words" = not this (for every label); a word outside any heading is a label of its own."""
+    classes, negs, errors, cur = {}, [], [], None
     for n, raw in enumerate(text.split("\n"), 1):
         line = raw.split("#", 1)[0].strip()
         if not line:
             continue
-        if line in out:
-            errors.append((n, f"ซ้ำกับบรรทัดก่อนหน้า: {line}"))
+        m = re.fullmatch(r"\[\s*([A-Za-z0-9_][A-Za-z0-9_ -]*?)\s*\]", line)
+        if m:
+            cur = m.group(1)
+            classes.setdefault(cur, [])
             continue
-        if any("\u0e00" <= ch <= "\u0e7f" for ch in line):
-            errors.append((n, f"ใช้ภาษาอังกฤษ AI ไม่รู้จักภาษาไทย: {line}"))
-        out.append(line)
-    return out, errors
+        if line.startswith("["):
+            errors.append((n, "หัวข้อต้องเป็น [ชื่อ] ภาษาอังกฤษ ตัวเลข หรือ _"))
+            continue
+        neg = line.startswith("-")
+        word = line[1:].strip() if neg else line
+        if not word:
+            continue
+        if any("\u0e00" <= ch <= "\u0e7f" for ch in word):
+            errors.append((n, f"ใช้ภาษาอังกฤษ AI ไม่รู้จักภาษาไทย: {word}"))
+        if neg:
+            if word not in negs:
+                negs.append(word)
+            continue
+        label = cur if cur is not None else word
+        ws = classes.setdefault(label, [])
+        if word in ws:
+            errors.append((n, f"ซ้ำกับบรรทัดก่อนหน้า: {word}"))
+            continue
+        ws.append(word)
+    for label, ws in classes.items():
+        if not ws:
+            errors.append((0, f"หัวข้อ [{label}] ยังไม่มีคำค้น"))
+    return Prompts({k: v for k, v in classes.items() if v}, negs), errors
+
+
+class Prompts(dict):
+    """{label: [word, ...]} plus .negatives (the "- not this" words)."""
+
+    def __init__(self, classes, negatives):
+        super().__init__(classes)
+        self.negatives = negatives
 
 
 EDITOR_JS = r'''
@@ -759,6 +850,13 @@ class NoBoard:
 
 # ------------------------------------------------------------------ the AI loop
 
+def _n_params(fn):
+    try:
+        return len(inspect.signature(fn).parameters)
+    except (TypeError, ValueError):
+        return 2
+
+
 def _as_picture(out):
     """my_preprocess's answer as an RGB picture for the AI: (picture, None) or (None, the problem in Thai)."""
     if out is None:
@@ -879,7 +977,7 @@ class Brain:
                         self.errors["my_preprocess"] = err
                         seen = img
             try:
-                dets = self.owl.detect(seen, prompts, threshold=DETECT_MIN)[:MAX_DETECTIONS] if prompts else []
+                dets = self.owl.find(seen, prompts, prompts.negatives, threshold=DETECT_MIN)[:MAX_DETECTIONS] if prompts else []
                 if offset is not None:                     # a crop: boxes moved back to where it was cut
                     for d in dets:
                         x1, y1, x2, y2 = d["box"]
@@ -960,7 +1058,10 @@ class Brain:
         fn = self.fns.get("my_draw") if self.running else None
         if fn:
             try:
-                res = fn(img.copy(), [dict(d, box=list(d["box"])) for d in found])
+                args = [img.copy(), [dict(d, box=list(d["box"])) for d in found]]
+                if _n_params(fn) >= 3:                # round 1's my_draw(image, found, answers): no answers live
+                    args.append([])
+                res = fn(*args)
                 a = None if res is None else np.asarray(res)
                 if a is None:
                     self.errors["my_draw"] = "my_draw ไม่ได้ return ภาพ — ลืม return img หรือเปล่า"
@@ -1269,7 +1370,7 @@ class App:
     def _press(self):
         """Read both files and (re)start the loop with them."""
         prompts, perr = parse_prompts(self.prompt_area.value)
-        self.problems = [f"prompts.txt บรรทัด {n}: {m}" for n, m in perr]
+        self.problems = [f"prompts.txt บรรทัด {n}: {m}" if n else f"prompts.txt: {m}" for n, m in perr]
         if not prompts:
             self.problems.append("prompts.txt ยังไม่มีคำให้ AI หา")
         printed = _Printed()

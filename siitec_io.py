@@ -486,6 +486,49 @@ class Owl:
                  "box": [round(float(v)) for v in boxes[i]]} for i in idx]
 
 
+    def find(self, img, classes, negatives=(), threshold=0.05, per_class=20):
+        """The round-1 way: classes = {label: [word, ...]}, negatives = ["not this" words].
+        Each label is scored on its own (its best word per spot); a spot where a "not this" word scores
+        higher is dropped. -> [{"label", "score", "box"}], best first."""
+        import torchvision
+        torch = self.torch
+        words = list(dict.fromkeys([w for ws in classes.values() for w in ws] + list(negatives)))
+        if not words:
+            return []
+        h, w = img.shape[:2]
+        if self._text_key != words:
+            t = self.proc(text=[words], return_tensors="pt")
+            self._text = {k: v.to(self.device) for k, v in t.items()}
+            self._text_key = words
+        px = self.proc(images=img, return_tensors="pt")["pixel_values"].to(self.device)
+        if self.device == "cuda":
+            px = px.half()
+        with torch.no_grad():
+            out = self.model(pixel_values=px, **self._text)
+        sig = out.logits[0].float().sigmoid()                     # spots x words
+        col = {wd: i for i, wd in enumerate(words)}
+        neg = sig[:, [col[n] for n in negatives]].max(-1).values if negatives else None
+        s = max(h, w)                                              # OWLv2 pads the picture to a square
+        cx, cy, bw, bh = (out.pred_boxes[0].float() * s).unbind(-1)
+        allb = torch.stack([cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2], -1)
+        allb[:, 0::2] = allb[:, 0::2].clamp(0, w)
+        allb[:, 1::2] = allb[:, 1::2].clamp(0, h)
+        found = []
+        for label, ws in classes.items():
+            if not ws:
+                continue
+            sc = sig[:, [col[x] for x in ws]].max(-1).values
+            if neg is not None:
+                sc = torch.where(neg > sc, torch.zeros_like(sc), sc)
+            keep = sc > threshold
+            if not keep.any():
+                continue
+            b, v = allb[keep], sc[keep]
+            for i in torchvision.ops.nms(b, v, 0.3)[:per_class]:
+                found.append({"label": label, "score": round(float(v[i]), 3), "box": [round(float(x)) for x in b[i]]})
+        return sorted(found, key=lambda d: -d["score"])
+
+
 def load_owl(device=None):
     """Load OWLv2 (the first time it downloads about 600 MB). On a computer without an NVIDIA card it runs on the CPU:
     seconds per picture, so detect on a smaller picture (cam.read(320)) or not on every loop."""
