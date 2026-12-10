@@ -26,6 +26,10 @@ import uuid
 from pathlib import Path
 
 import cv2
+try:                                    # a camera that cannot be opened is tried again later: no warning flood
+    cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_ERROR)
+except Exception:
+    pass
 import ipywidgets as W
 import numpy as np
 from IPython.display import HTML, Javascript, display
@@ -339,7 +343,8 @@ THRESHOLD = 0.2      # กรอบที่ AI มั่นใจต่ำก�
 def my_preprocess(image):
     """ปรับภาพก่อนให้ AI ดู — เรียกทุกภาพที่ AI ดู (ไม่อยากปรับ: return image เฉย ๆ)
     image  : ภาพจากกล้อง (numpy RGB  สูง x กว้าง x 3)
-    คืนค่า : ภาพที่ให้ AI ดู  ขาวดำก็ได้ · ย่อหรือตัดภาพ กรอบจะถูกย่อขยายกลับให้ตรงภาพจริงเอง
+    คืนค่า : ภาพที่ให้ AI ดู  ขาวดำก็ได้ · ย่อหรือขยายทั้งภาพ กรอบจะถูกปรับกลับให้ตรงภาพจริงเอง
+             ตัดเฉพาะส่วน: return image[y0:y1, x0:x1], x0, y0   (บอกจุดที่ตัด กรอบจะถูกเลื่อนกลับให้ตรงภาพจริง)
     ตัวอย่าง:  return cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)                 # ขาวดำ
               return cv2.convertScaleAbs(image, alpha=1.5, beta=10)           # เพิ่มความต่างและความสว่าง
     """
@@ -432,6 +437,8 @@ def parse_prompts(text):
         if line in out:
             errors.append((n, f"ซ้ำกับบรรทัดก่อนหน้า: {line}"))
             continue
+        if any("\u0e00" <= ch <= "\u0e7f" for ch in line):
+            errors.append((n, f"ใช้ภาษาอังกฤษ AI ไม่รู้จักภาษาไทย: {line}"))
         out.append(line)
     return out, errors
 
@@ -834,8 +841,16 @@ class Brain:
                 prompts, fns = self.prompts, self.fns
             t = time.time()
             seen = img                        # what the AI looks at: the team's my_preprocess, if any
+            offset = None
             if "my_preprocess" in fns:
                 out, ok = self._call("my_preprocess", img.copy())
+                if ok and isinstance(out, tuple) and len(out) == 3:   # a crop: (picture, x0, y0)
+                    try:
+                        offset = (float(out[1]), float(out[2]))
+                        out = out[0]
+                    except (TypeError, ValueError):
+                        ok = False
+                        self.errors["my_preprocess"] = "ตัดภาพ: return image[y0:y1, x0:x1], x0, y0  (x0 และ y0 ต้องเป็นตัวเลข)"
                 if ok:
                     seen, err = _as_picture(out)
                     if err:
@@ -843,7 +858,11 @@ class Brain:
                         seen = img
             try:
                 dets = self.owl.detect(seen, prompts, threshold=DETECT_MIN)[:MAX_DETECTIONS] if prompts else []
-                if seen.shape[:2] != img.shape[:2]:     # boxes back onto the camera picture
+                if offset is not None:                     # a crop: boxes moved back to where it was cut
+                    for d in dets:
+                        x1, y1, x2, y2 = d["box"]
+                        d["box"] = [x1 + offset[0], y1 + offset[1], x2 + offset[0], y2 + offset[1]]
+                elif seen.shape[:2] != img.shape[:2]:     # a whole picture made smaller or larger: scaled back
                     sx, sy = img.shape[1] / seen.shape[1], img.shape[0] / seen.shape[0]
                     for d in dets:
                         x1, y1, x2, y2 = d["box"]
@@ -881,6 +900,13 @@ class Brain:
                 self.loops += 1
                 if is_snap:
                     self.sent = {}            # every snapshot sends its commands, even the same as last time
+            if is_snap and offset is not None:   # a crop: shown in its place, the rest dimmed
+                canvas = (img * 0.35).astype(np.uint8)
+                ox, oy = int(offset[0]), int(offset[1])
+                h, w = min(seen.shape[0], img.shape[0] - oy), min(seen.shape[1], img.shape[1] - ox)
+                if h > 0 and w > 0:
+                    canvas[oy:oy + h, ox:ox + w] = seen[:h, :w]
+                seen = canvas
             if is_snap:                       # the snapshot shows the picture the AI saw
                 if seen.shape[:2] != img.shape[:2]:
                     seen = cv2.resize(seen, (img.shape[1], img.shape[0]), interpolation=cv2.INTER_AREA)
@@ -1366,6 +1392,9 @@ class App:
         while self.alive:
             time.sleep(every)
             cam = self.cam
+            if (cam is None or not cam.alive) and self._camera is None and sys.platform.startswith("linux") \
+                    and not sio.list_cameras():
+                continue                              # no camera plugged in: nothing to open
             try:
                 if cam is not None and cam.alive:
                     if self._camera is not None or cam.external is not False:
@@ -1398,7 +1427,9 @@ class App:
                 if self._port is None and not any(p.vid in sio.KNOWN_USB for p in lp.comports()):
                     continue
                 b = LocalBoard(self._port)
-            except Exception:
+            except Exception as e:
+                busy = "busy" in str(e).lower() or "access is denied" in str(e).lower() or "เปิดพอร์ต" in str(e)
+                self.board_msg = "busy" if busy else "ไม่ได้ต่อ Arduino"
                 continue
             if not self.alive:
                 b.close()
@@ -1486,7 +1517,8 @@ class App:
             ard = chip(self.port_state, {"none": "Arduino: กดเชื่อมต่อ", "lost": "Arduino หลุด"}.get(self.port_state, "Arduino"))
         else:
             ard = chip("ok" if self.board.ok else "off", f"Arduino {html.escape(self.board.name)}" if self.board.ok
-                       else ("Arduino หลุด" if isinstance(self.board, LocalBoard) else "ไม่ได้ต่อ Arduino"))
+                       else ("Arduino: พอร์ตถูกโปรแกรมอื่นใช้อยู่ (ปิด Serial Monitor / notebook อื่น)" if self.board_msg == "busy"
+                             else "Arduino หลุด" if isinstance(self.board, LocalBoard) else "ไม่ได้ต่อ Arduino"))
         ai = chip("ok" if self.device != "CPU" else "wait", "AI: GPU" if self.device != "CPU" else "AI: CPU")
         ai = ai.replace("<span>", f'<span title="{html.escape(self.device)}">', 1)
         return f'<div class="chips">{cam}{ard}{ai}</div>'
