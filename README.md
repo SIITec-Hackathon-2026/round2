@@ -6,7 +6,7 @@
 
 เปิด `round2.ipynb` → กด ▶ ที่เซลล์เดียวของโน้ตบุ๊ก ได้หน้าจอแบบ editor เหมือนรอบคัดเลือก:
 ซ้ายมีแท็บ **วิธีใช้** กับสองไฟล์ `prompts.txt` (สิ่งที่ให้ AI หา) และ `script.py` (`my_preprocess`, `my_filter`, `my_control`, `my_draw`) ·
-ขวาคือภาพสดจากกล้อง (ดู **ต่อเนื่อง** หรือ **ถ่ายทีละภาพ**) + แผงทดสอบ Arduino · ล่างคือผลและข้อผิดพลาด · กด **Run** หรือ Ctrl+Enter
+ขวาคือภาพสดจากกล้อง (ดู **ต่อเนื่อง** หรือ **ถ่ายทีละภาพ**) หรือ**รูปตัวอย่าง 20 รูป** (ปุ่มรูปภาพ ไม่ต้องมีกล้อง) + แผงทดสอบ Arduino · ล่างคือผลและข้อผิดพลาด · กด **Run** หรือ Ctrl+Enter
 
 ### ตรวจเครื่องก่อนวันงาน
 
@@ -92,3 +92,5 @@ Mac / Linux: `python3 -m venv .venv && .venv/bin/pip install torch torchvision -
 ## ที่มาและสัญญาอนุญาต
 
 OWLv2 (`google/owlv2-base-patch16-ensemble`) © Google ใช้ภายใต้ Apache 2.0 · โหลดผ่าน Hugging Face `transformers` (Apache 2.0)
+
+รูปตัวอย่างใน `pictures/`: ชุดข้อมูล VisA (Amazon, [spot-diff](https://github.com/amazon-science/spot-diff)) ใช้ภายใต้ CC BY 4.0 · ย่อขนาดและเปลี่ยนชื่อไฟล์

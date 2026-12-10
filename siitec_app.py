@@ -270,6 +270,21 @@ STYLE = STYLE.replace("</style>", """
 </style>""" % (LIVE_H, LIVE_H, LIVE_H, LIVE_H, LIVE_H))
 
 ASSETS = "https://raw.githubusercontent.com/SIITec-Hackathon-2026/round2/main/assets/"
+PICTURES = "https://raw.githubusercontent.com/SIITec-Hackathon-2026/round2/main/pictures/"
+STYLE = STYLE.replace("</style>", f"""
+.siitec .seg.src button{{padding:0 8px!important}}
+.siitec .seg.src button::before{{margin-right:0!important}}
+.siitec .livebox{{position:relative;flex:none;width:100%}}
+.siitec .livebox > .widget-html,.siitec .livebox > .widget-html > .widget-html-content{{width:100%}}
+.siitec .live .vb img.pic{{display:none;max-width:100%;max-height:{LIVE_H}px}}
+.siitec .live.pics .vb video{{display:none}}
+.siitec .live.pics .vb img.pic{{display:block}}
+.siitec .picnav{{position:absolute!important;left:50%;bottom:8px;transform:translateX(-50%);z-index:3;gap:4px;align-items:center;
+  background:rgba(0,0,0,.6);border-radius:3px;padding:2px 4px!important}}
+.siitec .picnav button{{background:transparent!important;color:#fff!important;border:none!important;padding:0 6px!important}}
+.siitec .picnav button::before{{margin-right:0!important}}
+.siitec .picnav .widget-html,.siitec .picnav .widget-html-content{{color:#fff!important;font-size:12.5px;min-width:44px;text-align:center}}
+</style>""")
 
 
 def _logo(name, text):
@@ -290,7 +305,8 @@ HEADER = (f'<div class="hdr">{_logo("kmitl.png", "KMITL")}{_logo("siitec.png", "
 
 BUTTON_ICONS = {"run-btn": "play", "ic-stop": "square", "ic-save": "save", "ic-open": "folder-open",
                 "ic-reset": "rotate-ccw", "ic-send": "send", "ic-bell": "bell", "ic-usb": "usb",
-                "ic-snap": "camera"}
+                "ic-snap": "camera", "ic-cam": "camera", "ic-pic": "image", "ic-prev": "chevron-left",
+                "ic-next": "chevron-right"}
 STYLE = STYLE.replace("</style>", "\n".join(_icon_css(c, n) for c, n in BUTTON_ICONS.items()) + "\n</style>")
 
 
@@ -921,6 +937,7 @@ COLAB_JS = r"""
   for (let i = 0; i < 100 && !root; i++) { root = document.querySelector('.live[data-id="' + ID + '"]'); if (!root) await new Promise(r => setTimeout(r, 100)); }
   if (!root) return;
   const ovl = root.querySelector('img.ovl'), snap = root.querySelector('img.snap'), msg = root.querySelector('.live-msg'),
+        pic = root.querySelector('img.pic'),
         pbtn = root.querySelector('.live-port');
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const S = { lines: [], waiters: [], buf: '', cam: 'wait', port: 'wait' };
@@ -1042,6 +1059,8 @@ COLAB_JS = r"""
     else ovl.style.visibility = 'hidden';
     if (d.snap) snap.src = 'data:image/jpeg;base64,' + d.snap;
     root.classList.toggle('snapmode', d.mode === 'snap');
+    S.src = d.src; root.classList.toggle('pics', d.src === 'pics');   // the practice pictures instead of the camera
+    if (d.pic) pic.src = 'data:image/jpeg;base64,' + d.pic;
     say(d.msg || '');
   };
   while (!done && document.body.contains(root)) {
@@ -1049,7 +1068,7 @@ COLAB_JS = r"""
     if (inflight >= 3) { await sleep(15); continue; }
     if (Date.now() - failed < 1000) { await sleep(200); continue; }   // Python did not answer: try again slowly
     let b64 = '';
-    if (S.cam === 'ok' && S.video.videoWidth) {
+    if (S.cam === 'ok' && S.video.videoWidth && S.src !== 'pics') {
       const v = S.video, c = S.canvas;
       c.width = 640; c.height = Math.round(640 * v.videoHeight / v.videoWidth);
       c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
@@ -1063,7 +1082,7 @@ COLAB_JS = r"""
       .then(res => apply(n, res.data['application/json']))
       .catch(e => { failed = Date.now(); say('ต่อกับ Python ไม่ได้ (Colab หลุด?) — รันเซลล์นี้ใหม่'); })
       .finally(() => { inflight--; });
-    await sleep(b64 ? 60 : 300);
+    await sleep(b64 ? 60 : (S.src === 'pics' ? 100 : 300));
   }
   if (S.stream) S.stream.getTracks().forEach(t => t.stop());
   try { await S.reader.cancel(); S.reader.releaseLock(); S.writer.releaseLock(); } catch (e) {}
@@ -1161,6 +1180,7 @@ class App:
         self.problems, self.printed = [], _Printed()
         self.view_fps, self._last_frame, self._last_panel = None, None, 0.0
         self.mode, self._snap_shown = "live", 0
+        self.source, self.pics, self.pic_i, self.pic_img, self._pic_sent = "camera", [], 0, None, -1
         self.sensor_values, self._last_sensors = {}, 0.0
         self.cam_state, self.port_state = ("ok" if self.cam else "off"), ("ok" if self.board.ok else "off")
 
@@ -1241,6 +1261,52 @@ class App:
             (self.live.add_class if mode == "snap" else self.live.remove_class)("snapmode")
         self._panels(force=True)
 
+    def _load_pics(self):
+        """The practice pictures: pictures/ beside the notebook (or this file); on Colab fetched from the repo."""
+        if self.pics:
+            return True
+        for d in (self.folder / "pictures", Path(__file__).resolve().parent / "pictures"):
+            if d.is_dir():
+                self.pics = sorted(d.glob("*.jpg"))
+                if self.pics:
+                    return True
+        if self.colab:
+            import urllib.request
+            d = self.folder / "pictures"
+            try:
+                d.mkdir(exist_ok=True)
+                names = urllib.request.urlopen(PICTURES + "list.txt", timeout=15).read().decode().split()
+                for n in names:
+                    if not (d / n).exists():
+                        urllib.request.urlretrieve(PICTURES + n, d / n)
+                self.pics = sorted(d.glob("*.jpg"))
+            except Exception as e:
+                self.file_msg.value = f'<span class="err">{_ic("circle-x")} โหลดรูปไม่ได้: {html.escape(str(e))}</span>'
+        return bool(self.pics)
+
+    def _show_pic(self, i):
+        self.pic_i = i % len(self.pics)
+        p = self.pics[self.pic_i]
+        self.pic_img = cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2RGB)
+        self.pic_label.value = f"{p.stem}  ·  {self.pic_i + 1}/{len(self.pics)}"
+        self.brain.set_mode(self.mode)       # drop the boxes of the last picture
+
+    def _set_source(self, src):
+        if src == "pics" and not self._load_pics():
+            self.file_msg.value = f'<span class="err">{_ic("circle-x")} ไม่มีรูปในโฟลเดอร์ pictures</span>'
+            return
+        self.source = src
+        for m, b in self.src_buttons.items():
+            (b.add_class if m == src else b.remove_class)("on")
+        self.picnav.layout.display = "" if src == "pics" else "none"
+        if src == "pics":
+            self._show_pic(self.pic_i)
+        else:
+            self.brain.set_mode(self.mode)
+        if not self.colab:
+            (self.live.add_class if src == "pics" else self.live.remove_class)("pics")
+        self._panels(force=True)
+
     def _snap(self):
         if not self.brain.running:
             self._press()
@@ -1264,6 +1330,16 @@ class App:
     def _local_loop(self):
         """On this computer: the camera thread of the screen."""
         while self.alive:
+            if self.source == "pics" and self.pic_img is not None:
+                shown = self._frame(self.pic_img)
+                self.image.value = _jpeg(shown)
+                if self.brain.snap_n != self._snap_shown and self.brain.snap_img is not None:
+                    self._snap_shown = self.brain.snap_n
+                    self.snap_image.value = _jpeg(self.brain.snap_img)
+                self._sensors_now()
+                self._panels()
+                time.sleep(0.1)
+                continue
             if self.cam is None:
                 self._sensors_now()
                 self._panels()
@@ -1354,6 +1430,8 @@ class App:
             self.board.log.append((c, r))
             self.brain.unsent(c, r)
         out, msg = "", ""
+        if self.source == "pics":
+            cam = "ok"                        # the camera does not matter while the pictures are used
         if cam == "lost":
             msg = "กล้องหลุด — เสียบสายกลับ แล้วหน้าจอจะเปิดให้เอง"
         elif cam != "ok":
@@ -1366,7 +1444,14 @@ class App:
             msg = "Arduino หลุด — เสียบสายกลับ แล้วหน้าจอจะต่อให้เอง"
         elif port not in ("ok", "none", "wait"):
             msg = f"Arduino: {port}"
-        if b64:
+        pic = ""
+        if self.source == "pics" and self.pic_img is not None:
+            img = self.pic_img
+            out = _overlay_png(img, self._frame(img))
+            if self._pic_sent != self.pic_i:
+                self._pic_sent = self.pic_i
+                pic = base64.b64encode(_jpeg(img, 90)).decode()
+        elif b64:
             try:
                 img = sio._jpeg_to_rgb(base64.b64decode(b64))
                 out = _overlay_png(img, self._frame(img))
@@ -1377,7 +1462,8 @@ class App:
         if self.brain.snap_n != self._snap_shown and self.brain.snap_img is not None:
             self._snap_shown = self.brain.snap_n
             snap = base64.b64encode(_jpeg(self.brain.snap_img, 80)).decode()
-        return JSON({"ovl": out, "snap": snap, "mode": self.mode, "cmds": self.board.take(), "msg": msg})
+        return JSON({"ovl": out, "snap": snap, "mode": self.mode, "cmds": self.board.take(), "msg": msg,
+                     "src": self.source, "pic": pic})
 
     # ------------------------------------------------------------ panels
     def _chips(self):
@@ -1527,21 +1613,38 @@ class App:
         self.snap_button = _button("ถ่าย", primary=True, icon="ic-snap")
         self.snap_button.on_click(lambda _: self._snap())
         self.snap_button.layout.display = "none"
-        vbar = W.HBox([self.chips, W.HBox(layout=W.Layout(flex="1")), seg, self.snap_button],
+        self.src_buttons = {"camera": _button("", icon="ic-cam"), "pics": _button("", icon="ic-pic")}
+        self.src_buttons["camera"].tooltip = "ภาพจากกล้อง"
+        self.src_buttons["pics"].tooltip = "รูปตัวอย่าง (ไม่ต้องมีกล้อง)"
+        for m, b in self.src_buttons.items():
+            b.on_click(lambda _, m=m: self._set_source(m))
+        self.src_buttons["camera"].add_class("on")
+        srcseg = W.HBox(list(self.src_buttons.values()))
+        srcseg.add_class("seg")
+        srcseg.add_class("src")
+        prev, nxt = _button("", icon="ic-prev"), _button("", icon="ic-next")
+        prev.on_click(lambda _: self._show_pic(self.pic_i - 1))
+        nxt.on_click(lambda _: self._show_pic(self.pic_i + 1))
+        self.pic_label = _html("")
+        self.picnav = W.HBox([prev, self.pic_label, nxt], layout=W.Layout(display="none"))
+        self.picnav.add_class("picnav")
+        vbar = W.HBox([self.chips, W.HBox(layout=W.Layout(flex="1")), srcseg, seg, self.snap_button],
                       layout=W.Layout(grid_gap="6px"))
         vbar.add_class("viewbar")
         if self.colab:
-            live = _html(f'<div class="live" data-id="{self.id}"><div class="half"><div class="vb"><video></video><img class="ovl" alt=""></div></div>'
+            live = _html(f'<div class="live" data-id="{self.id}"><div class="half"><div class="vb"><video></video><img class="pic" alt=""><img class="ovl" alt=""></div></div>'
                          f'<img class="snap" alt="" src="data:image/jpeg;base64,{_BLACK}"><div class="tags"><span><b>สด</b></span><span><b>ภาพที่ถ่าย</b></span></div><div class="live-msg">กำลังเปิดกล้อง…</div>'
                          f'<button class="live-port" style="display:none">เชื่อมต่อ Arduino</button></div>')
             live.layout = W.Layout(height=f"{LIVE_H}px", flex="none")
+            live = W.Box([live, self.picnav])
+            live.add_class("livebox")
         else:
             self.image = W.Image(format="jpeg", layout=W.Layout(max_height=f"{LIVE_H}px", max_width="100%"))
             self.snap_image = W.Image(value=base64.b64decode(_BLACK), format="jpeg")
             self.snap_image.add_class("snap")
             tags = _html('<div class="tags"><span><b>สด</b></span><span><b>ภาพที่ถ่าย</b></span></div>')
             tags.add_class("tagbox")
-            live = W.Box([self.image, self.snap_image, tags], layout=W.Layout(height=f"{LIVE_H}px", justify_content="center",
+            live = W.Box([self.image, self.snap_image, tags, self.picnav], layout=W.Layout(height=f"{LIVE_H}px", justify_content="center",
                                                         align_items="center"))
             live.add_class("live")
             self.live = live
@@ -1566,6 +1669,8 @@ class App:
             output.register_callback("siitec.frame." + self.id, self._colab_frame)
             display(HTML(COLAB_JS % {"id": self.id, "keys": json.dumps(SENSORS)}))
         else:
+            if self.cam is None and self._load_pics():
+                self._set_source("pics")      # no camera: practise on the pictures
             threading.Thread(target=self._local_loop, daemon=True).start()
         self._panels(force=True)
 
