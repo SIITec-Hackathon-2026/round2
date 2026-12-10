@@ -1279,7 +1279,7 @@ class App:
                 for n in names:
                     if not (d / n).exists():
                         urllib.request.urlretrieve(PICTURES + n, d / n)
-                self.pics = sorted(d.glob("*.jpg"))
+                self.pics = [d / n for n in names]   # only the repo's list (older names may lie beside them)
             except Exception as e:
                 self.file_msg.value = f'<span class="err">{_ic("circle-x")} โหลดรูปไม่ได้: {html.escape(str(e))}</span>'
         return bool(self.pics)
