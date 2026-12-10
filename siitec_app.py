@@ -430,7 +430,8 @@ GUIDE = """<div class="guide">
 <ul>
 <li>แผงด้านขวาล่าง: กดทดสอบไฟ เลื่อน servo กดบัซเซอร์ พิมพ์คำสั่งเองได้ และดูค่าจากบอร์ดสด ๆ</li>
 <li>เขียน <code>print(...)</code> ในฟังก์ชันได้ ผลขึ้นในแถบ Output ด้านล่าง พร้อมสิ่งที่ AI เจอและคำสั่งที่ส่งไป</li>
-<li>คำสั่งเดิมซ้ำกันไม่ถูกส่งซ้ำ (บอร์ดไม่ต้องทำงานซ้ำ) ยกเว้น <code>BUZZ</code></li>
+<li>คำสั่งเดิมซ้ำกันไม่ถูกส่งซ้ำ (บอร์ดไม่ต้องทำงานซ้ำ) ยกเว้น <code>BUZZ</code> · ไฟค้างตามคำสั่งล่าสุด
+  ให้ <code>my_control</code> สั่งทั้งไฟแดงและ RGB ทุกครั้ง · กด <b>Run</b> หรือ <b>Stop</b> ไฟดับหมดให้เอง</li>
 <li>อยากจำอะไรข้ามภาพ ใช้ตัวแปรนอกฟังก์ชัน + <code>global</code> หรือ <code>time.time()</code> จับเวลา</li>
 <li>เหนือภาพมีสองแบบ: <b>ต่อเนื่อง</b> AI ดูภาพไปเรื่อย ๆ · <b>ทีละภาพ</b> AI ดูเฉพาะตอนกดปุ่ม <b>ถ่าย</b> ภาพสดยังขึ้นให้เล็ง ผลของภาพที่ถ่ายขึ้นข้าง ๆ และคำสั่งถูกส่งทุกครั้งที่ถ่าย</li>
 <li>AI ช้า (ไม่มีการ์ดจอ หรือบน Colab): ภาพสดยังลื่น กรอบที่เห็นมาจากภาพที่ AI ดูล่าสุด ค้างไว้จนผลใหม่มา</li>
@@ -1137,6 +1138,7 @@ COLAB_JS = r"""
 </script>
 """
 
+LIGHTS_OFF = ("LED R 0", "LED B 0", "RGB 0 0 0")
 _CURRENT = None   # the App on screen: a new one (the cell run again) closes the old one's camera and port first
 
 
@@ -1283,11 +1285,13 @@ class App:
             self.problems.append("script.py  " + _err_text(e) + "  → ยังไม่เริ่ม แก้แล้วกด Run ใหม่")
             self.printed = printed
             self.brain.stop()
+            self._lights_off()
             self._set_running(False)
             self._autosave()
             self._panels(force=True)
             return
         self.printed = printed
+        self._lights_off()
         self.brain.start(prompts, fns, printed)
         self._set_running(True)
         self._autosave()
@@ -1295,8 +1299,15 @@ class App:
 
     def _stop(self):
         self.brain.stop()
+        self._lights_off()
         self._set_running(False)
         self._panels(force=True)
+
+    def _lights_off(self):
+        """Run and Stop start from dark lights: a light the team's code no longer sets does not stay on."""
+        if self.board.ok:
+            for c in LIGHTS_OFF:
+                self.board.send(c)
 
     def _set_mode(self, mode):
         self.mode = mode
