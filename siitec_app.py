@@ -44,6 +44,7 @@ PALETTE = [(255, 140, 0), (60, 200, 255), (120, 255, 120), (255, 80, 160), (255,
 
 ICONS = {  # Lucide line icons (lucide.dev, ISC licence, see below): the inside of each 24x24 SVG
     "play": '<polygon points="6 3 20 12 6 21 6 3"/>',
+    "camera": '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/> <circle cx="12" cy="13" r="3"/>',
     "check": '<path d="M20 6 9 17l-5-5"/>',
     "x": '<path d="M18 6 6 18"/> <path d="m6 6 12 12"/>',
     "triangle-alert": '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/> <path d="M12 9v4"/> <path d="M12 17h.01"/>',
@@ -230,7 +231,22 @@ STYLE = STYLE.replace("</style>", """
 .siitec .live img{max-width:100%%;max-height:%dpx;display:block;object-fit:contain}
 .siitec .live .live-msg{position:absolute;left:0;right:0;bottom:0;padding:6px 10px;background:rgba(0,0,0,.65);color:#fff;font-size:13px}
 .siitec .live .live-msg:empty{display:none}
-.siitec .live button.live-port{position:absolute;top:10px;right:10px;background:var(--accent)!important;color:#fff!important;border:none!important}
+.siitec .live button.live-port{position:absolute;top:30px;left:10px;background:var(--accent)!important;color:#fff!important;border:none!important}
+.siitec .live .vb{position:relative;line-height:0;max-width:100%%;flex:none}
+.siitec .live .vb video{max-width:100%%;max-height:%dpx;display:block}
+.siitec .live .vb img.ovl{position:absolute;left:0;top:0;width:100%%;height:100%%;max-width:none;max-height:none}
+.siitec .live .snap{display:none!important}
+.siitec .live.snapmode{justify-content:space-between;gap:2px}
+.siitec .live .half{flex:1 1 0;min-width:0;height:100%%;display:flex;align-items:center;justify-content:center}
+.siitec .live.snapmode > .widget-image,.siitec .live.snapmode img.snap{width:calc(50%% - 1px)!important;max-width:none!important;height:100%%!important;max-height:none!important;object-fit:contain;flex:none}
+.siitec .live.snapmode .snap{display:block!important}
+.siitec .live .tags{display:none}
+.siitec .live > .tagbox{position:absolute!important;left:0;right:0;top:0;margin:0!important;pointer-events:none}
+.siitec .live.snapmode .tags{display:flex;position:absolute;left:0;right:0;top:0;pointer-events:none}
+.siitec .live .tags span{flex:1;padding:3px 8px;font-size:12px;color:#fff}
+.siitec .live .tags span b{background:rgba(0,0,0,.6);padding:1px 6px;border-radius:2px;font-weight:600}
+.siitec .live .tags span+span b{background:var(--accent)}
+.siitec .live.snapmode .snap{outline:2px solid var(--accent);outline-offset:-2px}
 .siitec .live-wrap{height:%dpx;flex:none!important}
 .siitec .live-wrap > .widget-image, .siitec .live-wrap img{max-width:100%%;max-height:%dpx;object-fit:contain;margin:auto;display:block}
 .siitec .chips{display:flex;gap:14px;align-items:center;white-space:nowrap;font-size:12.5px;color:var(--muted)}
@@ -251,7 +267,7 @@ STYLE = STYLE.replace("</style>", """
 .siitec .found{font-family:'JetBrains Mono','Sarabun',monospace;font-size:12.5px;line-height:20px}
 .siitec .found div{display:flex;gap:8px;align-items:center;white-space:nowrap}
 .siitec button.run-btn:disabled{opacity:.6}
-</style>""" % (LIVE_H, LIVE_H, LIVE_H, LIVE_H))
+</style>""" % (LIVE_H, LIVE_H, LIVE_H, LIVE_H, LIVE_H))
 
 ASSETS = "https://raw.githubusercontent.com/SIITec-Hackathon-2026/round2/main/assets/"
 
@@ -273,7 +289,8 @@ HEADER = (f'<div class="hdr">{_logo("kmitl.png", "KMITL")}{_logo("siitec.png", "
           '<span class="t1">SIITec Hackathon 2569</span><span class="t2">· รอบชิงชนะเลิศ</span></div>')
 
 BUTTON_ICONS = {"run-btn": "play", "ic-stop": "square", "ic-save": "save", "ic-open": "folder-open",
-                "ic-reset": "rotate-ccw", "ic-send": "send", "ic-bell": "bell", "ic-usb": "usb"}
+                "ic-reset": "rotate-ccw", "ic-send": "send", "ic-bell": "bell", "ic-usb": "usb",
+                "ic-snap": "camera"}
 STYLE = STYLE.replace("</style>", "\n".join(_icon_css(c, n) for c, n in BUTTON_ICONS.items()) + "\n</style>")
 
 
@@ -367,7 +384,8 @@ GUIDE = """<div class="guide">
 <li>เขียน <code>print(...)</code> ในฟังก์ชันได้ ผลขึ้นในแถบ Output ด้านล่าง พร้อมสิ่งที่ AI เจอและคำสั่งที่ส่งไป</li>
 <li>คำสั่งเดิมซ้ำกันไม่ถูกส่งซ้ำ (บอร์ดไม่ต้องทำงานซ้ำ) ยกเว้น <code>BUZZ</code></li>
 <li>อยากจำอะไรข้ามภาพ ใช้ตัวแปรนอกฟังก์ชัน + <code>global</code> หรือ <code>time.time()</code> จับเวลา</li>
-<li>AI ช้าบนเครื่องที่ไม่มีการ์ดจอ: ภาพยังขึ้นตลอด แต่กรอบมาจากภาพที่ AI ดูล่าสุด</li>
+<li>เหนือภาพมีสองแบบ: <b>ต่อเนื่อง</b> AI ดูภาพไปเรื่อย ๆ · <b>ทีละภาพ</b> AI ดูเฉพาะตอนกดปุ่ม <b>ถ่าย</b> ภาพสดยังขึ้นให้เล็ง ผลของภาพที่ถ่ายขึ้นข้าง ๆ และคำสั่งถูกส่งทุกครั้งที่ถ่าย</li>
+<li>AI ช้า (ไม่มีการ์ดจอ หรือบน Colab): ภาพสดยังลื่น กรอบที่เห็นมาจากภาพที่ AI ดูล่าสุด ค้างไว้จนผลใหม่มา</li>
 <li>แก้พังไม่ต้องกลัว: ข้อผิดพลาดขึ้นในแถบ Output พร้อมเลขบรรทัด · ปุ่ม <b>โค้ดตั้งต้น</b> เอา script.py แบบแรกกลับมา</li>
 </ul>
 
@@ -543,6 +561,20 @@ def _jpeg(rgb, quality=80):
     return buf.tobytes()
 
 
+_BLACK = base64.b64encode(_jpeg(np.zeros((480, 640, 3), np.uint8), 50)).decode()   # the snapshot side before the first shot
+
+
+def _overlay_png(img, drawn):
+    """What my_draw changed on the picture, as a PNG that is see-through elsewhere ('' = nothing drawn).
+    Colab lays it over the browser's own live picture."""
+    changed = np.any(drawn != img, axis=2)
+    if not changed.any():
+        return ""
+    rgba = np.dstack([drawn, (changed * 255).astype(np.uint8)])
+    ok, buf = cv2.imencode(".png", cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGRA), [cv2.IMWRITE_PNG_COMPRESSION, 1])
+    return base64.b64encode(buf.tobytes()).decode()
+
+
 def _cmd_key(cmd):
     """What a command sets, for not sending the same thing twice: 'LED R', 'SERVO', 'RGB'.
     None = always send (BUZZ, READ, anything else)."""
@@ -681,6 +713,7 @@ class Brain:
         self.errors = {}               # function name -> error text (cleared when it works again)
         self.printed = _Printed()
         self.ai_ms, self.loops, self.sent = None, 0, {}
+        self.mode, self.snap_after, self.snap_img, self.snap_n = "live", None, None, 0
         self.thread = threading.Thread(target=self._work, daemon=True)
         self.thread.start()
 
@@ -701,6 +734,25 @@ class Brain:
             self.alive = self.running = False
             self.cv.notify_all()
 
+    def set_mode(self, mode):
+        """'live' = the AI looks at every newest picture; 'snap' = only at the picture after snap()."""
+        with self.cv:
+            self.mode, self.snap_after, self.found = mode, None, []
+            self.cv.notify_all()
+
+    def snap(self):
+        """Snapshot mode: look once, at the next picture."""
+        with self.cv:
+            self.snap_after = self.frame_n
+            self.cv.notify_all()
+
+    def _ready(self):
+        if not self.running:
+            return False
+        if self.mode == "snap":
+            return self.snap_after is not None and self.frame_n > self.snap_after
+        return self.frame_n != self.seen_n
+
     def feed(self, img, read_sensor):
         with self.cv:
             self.frame, self.read_sensor = img, read_sensor
@@ -720,11 +772,13 @@ class Brain:
     def _work(self):
         while True:
             with self.cv:
-                while self.alive and not (self.running and self.frame_n != self.seen_n):
+                while self.alive and not self._ready():
                     self.cv.wait(0.5)
                 if not self.alive:
                     return
                 img, self.seen_n, read = self.frame, self.frame_n, self.read_sensor
+                is_snap = self.mode == "snap"
+                self.snap_after = None
                 prompts, fns = self.prompts, self.fns
             t = time.time()
             try:
@@ -760,6 +814,11 @@ class Brain:
                     continue
                 self.found, self.n_dets = found, len(dets)
                 self.loops += 1
+                if is_snap:
+                    self.sent = {}            # every snapshot sends its commands, even the same as last time
+            if is_snap:
+                self.snap_img = self._draw(img, found)
+                self.snap_n += 1
             board = self.get_board()
             for c in cmds:
                 key = _cmd_key(c)
@@ -770,8 +829,12 @@ class Brain:
                 board.send(c)
 
     def draw(self, img):
-        """The picture to show: my_draw (or the built-in drawing) with the latest boxes."""
-        found = self.found if self.running else []
+        """The live picture: my_draw (or the built-in drawing) with the latest boxes; none in snapshot mode."""
+        if self.mode == "snap":
+            return img
+        return self._draw(img, self.found if self.running else [])
+
+    def _draw(self, img, found):
         fn = self.fns.get("my_draw") if self.running else None
         if fn:
             try:
@@ -799,17 +862,17 @@ COLAB_JS = r"""
   let root = null;
   for (let i = 0; i < 100 && !root; i++) { root = document.querySelector('.live[data-id="' + ID + '"]'); if (!root) await new Promise(r => setTimeout(r, 100)); }
   if (!root) return;
-  const img = root.querySelector('img'), msg = root.querySelector('.live-msg'), pbtn = root.querySelector('.live-port');
+  const ovl = root.querySelector('img.ovl'), snap = root.querySelector('img.snap'), msg = root.querySelector('.live-msg'),
+        pbtn = root.querySelector('.live-port');
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const S = { lines: [], waiters: [], buf: '', cam: 'wait', port: 'wait' };
   const say = t => { msg.textContent = t; };
   // camera
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
-    const v = S.video = document.createElement('video');
+    const v = S.video = root.querySelector('video');   // the live picture: straight from the camera, never waits for Python
     v.muted = true; v.playsInline = true; v.srcObject = stream;
-    v.style.cssText = 'position:absolute;width:1px;height:1px;opacity:0';
-    document.body.appendChild(v); await v.play();
+    await v.play();
     S.canvas = document.createElement('canvas'); S.cam = 'ok';
   } catch (e) {
     S.cam = String(e.message || e);
@@ -865,9 +928,24 @@ COLAB_JS = r"""
   pbtn.onclick = async () => {
     try { const p = await navigator.serial.requestPort(); await openPort(p); } catch (e) { S.port = String(e.message || e); }
   };
-  // the loop: picture + sensors to Python, commands back to the board
-  let replies = [];
-  while (document.body.contains(root)) {
+  // the loop: picture + sensors to Python, commands back to the board. Up to 3 pictures are on their way at once,
+  // so the trip to Colab and back (often most of a second) does not set the pace.
+  let replies = [], cmds = [], inflight = 0, sent = 0, shown = 0, done = false, failed = 0;
+  const apply = (n, d) => {
+    if (!d) { done = true; return; }          // this screen was replaced by a newer one
+    for (const c of d.cmds || []) cmds.push(c);
+    if (n < shown) return;                     // an older answer that came late
+    shown = n;
+    if (d.ovl) { ovl.src = 'data:image/png;base64,' + d.ovl; ovl.style.visibility = 'visible'; }   // kept until the next one
+    else ovl.style.visibility = 'hidden';
+    if (d.snap) snap.src = 'data:image/jpeg;base64,' + d.snap;
+    root.classList.toggle('snapmode', d.mode === 'snap');
+    say(d.msg || '');
+  };
+  while (!done && document.body.contains(root)) {
+    while (cmds.length) { const c = cmds.shift(); replies.push([c, await send(c, 2000)]); }
+    if (inflight >= 3) { await sleep(15); continue; }
+    if (Date.now() - failed < 1000) { await sleep(200); continue; }   // Python did not answer: try again slowly
     let b64 = '';
     if (S.cam === 'ok') {
       const v = S.video, c = S.canvas;
@@ -877,16 +955,13 @@ COLAB_JS = r"""
     }
     const sens = {};
     if (S.port === 'ok') for (const k of KEYS) { const r = (await send('READ ' + k, 500)).split(' '); sens[k] = (r.length === 2 && r[0] === k) ? parseInt(r[1]) : null; }
-    let d = null;
-    try {
-      const res = await google.colab.kernel.invokeFunction(FN, [b64, sens, replies, S.cam, S.port], {});
-      d = res.data['application/json']; replies = [];
-    } catch (e) { say('ต่อกับ Python ไม่ได้: ' + (e.message || e)); await sleep(1000); continue; }
-    if (!d) break;                           // this screen was replaced by a newer one
-    if (d.img) img.src = 'data:image/jpeg;base64,' + d.img;
-    say(d.msg || '');
-    for (const c of d.cmds || []) replies.push([c, await send(c, 2000)]);
-    if (!b64) await sleep(300);
+    const n = ++sent, rep = replies; replies = [];
+    inflight++;
+    google.colab.kernel.invokeFunction(FN, [b64, sens, rep, S.cam, S.port], {})
+      .then(res => apply(n, res.data['application/json']))
+      .catch(e => { failed = Date.now(); say('ต่อกับ Python ไม่ได้ (Colab หลุด?) — รันเซลล์นี้ใหม่'); })
+      .finally(() => { inflight--; });
+    await sleep(b64 ? 60 : 300);
   }
   if (S.video) S.video.srcObject.getTracks().forEach(t => t.stop());
   try { await S.reader.cancel(); S.reader.releaseLock(); S.writer.releaseLock(); } catch (e) {}
@@ -978,6 +1053,7 @@ class App:
         self.script = saved.get("script") or SCRIPT_TEMPLATE
         self.problems, self.printed = [], _Printed()
         self.view_fps, self._last_frame, self._last_panel = None, None, 0.0
+        self.mode, self._snap_shown = "live", 0
         self.sensor_values, self._last_sensors = {}, 0.0
         self.cam_state, self.port_state = ("ok" if self.cam else "off"), ("ok" if self.board.ok else "off")
 
@@ -1048,6 +1124,21 @@ class App:
         self._set_running(False)
         self._panels(force=True)
 
+    def _set_mode(self, mode):
+        self.mode = mode
+        self.brain.set_mode(mode)
+        for m, b in self.mode_buttons.items():
+            (b.add_class if m == mode else b.remove_class)("on")
+        self.snap_button.layout.display = "" if mode == "snap" else "none"
+        if not self.colab:
+            (self.live.add_class if mode == "snap" else self.live.remove_class)("snapmode")
+        self._panels(force=True)
+
+    def _snap(self):
+        if not self.brain.running:
+            self._press()
+        self.brain.snap()
+
     def _set_running(self, on):
         self.stop_button.disabled = not on
         self.run_button.description = "Run ใหม่" if on else "Run"
@@ -1075,6 +1166,9 @@ class App:
                 img = self.cam.read()
                 shown = self._frame(img)
                 self.image.value = _jpeg(shown)
+                if self.brain.snap_n != self._snap_shown and self.brain.snap_img is not None:
+                    self._snap_shown = self.brain.snap_n
+                    self.snap_image.value = _jpeg(self.brain.snap_img)
             except Exception as e:
                 self.cam_msg = f"กล้องหยุดส่งภาพ: {e}"
                 time.sleep(0.5)
@@ -1111,11 +1205,15 @@ class App:
         if b64:
             try:
                 img = sio._jpeg_to_rgb(base64.b64decode(b64))
-                out = base64.b64encode(_jpeg(self._frame(img), 75)).decode()
+                out = _overlay_png(img, self._frame(img))
             except Exception as e:
                 msg = f"แสดงภาพไม่ได้: {e}"
         self._panels()
-        return JSON({"img": out, "cmds": self.board.take(), "msg": msg})
+        snap = ""
+        if self.brain.snap_n != self._snap_shown and self.brain.snap_img is not None:
+            self._snap_shown = self.brain.snap_n
+            snap = base64.b64encode(_jpeg(self.brain.snap_img, 80)).decode()
+        return JSON({"ovl": out, "snap": snap, "mode": self.mode, "cmds": self.board.take(), "msg": msg})
 
     # ------------------------------------------------------------ panels
     def _chips(self):
@@ -1128,7 +1226,8 @@ class App:
         else:
             ard = chip("ok" if self.board.ok else "off", f"Arduino {html.escape(self.board.name)}" if self.board.ok
                        else "ไม่ได้ต่อ Arduino")
-        ai = chip("ok" if self.device != "CPU" else "wait", f"AI: {html.escape(self.device)}")
+        ai = chip("ok" if self.device != "CPU" else "wait", "AI: GPU" if self.device != "CPU" else "AI: CPU")
+        ai = ai.replace("<span>", f'<span title="{html.escape(self.device)}">', 1)
         return f'<div class="chips">{cam}{ard}{ai}</div>'
 
     def _panels(self, force=False):
@@ -1161,12 +1260,12 @@ class App:
             self.output.value = value
 
         state = (_ic("loader-circle", "spin") + " กำลังทำงาน") if b.running else (_ic("square") + " หยุดอยู่")
-        fps = f"ภาพ {self.view_fps:.1f}/วินาที" if self.view_fps else "ภาพ –"
+        fps = "" if self.colab else (f"ภาพ {self.view_fps:.1f}/วินาที" if self.view_fps else "ภาพ –")
         ai = f"AI {b.ai_ms:.0f} ms/ภาพ" if (b.running and b.ai_ms) else ""
         bad = bool(problems)
         status = (f'<div class="statusbar{" bad" if bad else ""}"><span>{state}</span>'
                   + (f'<span>{_ic("circle-x")} {len(problems)} ปัญหา</span>' if bad else "")
-                  + f'<span>{fps}</span>' + (f'<span>{ai}</span>' if ai else "")
+                  + (f'<span>{fps}</span>' if fps else "") + (f'<span>{ai}</span>' if ai else "")
                   + f'<span class="r">{b.loops} รอบ</span></div>')
         if status != self.statusbar.value:
             self.statusbar.value = status
@@ -1244,17 +1343,33 @@ class App:
 
         # right: the picture and the board
         self.chips = _html(self._chips())
-        vbar = W.HBox([self.chips])
+        self.mode_buttons = {"live": _button("ต่อเนื่อง"), "snap": _button("ทีละภาพ")}
+        for m, b in self.mode_buttons.items():
+            b.on_click(lambda _, m=m: self._set_mode(m))
+        self.mode_buttons["live"].add_class("on")
+        seg = W.HBox(list(self.mode_buttons.values()))
+        seg.add_class("seg")
+        self.snap_button = _button("ถ่าย", primary=True, icon="ic-snap")
+        self.snap_button.on_click(lambda _: self._snap())
+        self.snap_button.layout.display = "none"
+        vbar = W.HBox([self.chips, W.HBox(layout=W.Layout(flex="1")), seg, self.snap_button],
+                      layout=W.Layout(grid_gap="6px"))
         vbar.add_class("viewbar")
         if self.colab:
-            live = _html(f'<div class="live" data-id="{self.id}"><img alt=""><div class="live-msg">กำลังเปิดกล้อง…</div>'
+            live = _html(f'<div class="live" data-id="{self.id}"><div class="half"><div class="vb"><video></video><img class="ovl" alt=""></div></div>'
+                         f'<img class="snap" alt="" src="data:image/jpeg;base64,{_BLACK}"><div class="tags"><span><b>สด</b></span><span><b>ภาพที่ถ่าย</b></span></div><div class="live-msg">กำลังเปิดกล้อง…</div>'
                          f'<button class="live-port" style="display:none">เชื่อมต่อ Arduino</button></div>')
             live.layout = W.Layout(height=f"{LIVE_H}px", flex="none")
         else:
             self.image = W.Image(format="jpeg", layout=W.Layout(max_height=f"{LIVE_H}px", max_width="100%"))
-            live = W.Box([self.image], layout=W.Layout(height=f"{LIVE_H}px", justify_content="center",
+            self.snap_image = W.Image(value=base64.b64decode(_BLACK), format="jpeg")
+            self.snap_image.add_class("snap")
+            tags = _html('<div class="tags"><span><b>สด</b></span><span><b>ภาพที่ถ่าย</b></span></div>')
+            tags.add_class("tagbox")
+            live = W.Box([self.image, self.snap_image, tags], layout=W.Layout(height=f"{LIVE_H}px", justify_content="center",
                                                         align_items="center"))
             live.add_class("live")
+            self.live = live
         board = self._board_panel()
         side = W.VBox([vbar, live, board], layout=W.Layout(flex="1 1 0", height=f"{EDITOR_H + 35}px"))
         side.add_class("pane")
