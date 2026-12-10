@@ -274,7 +274,7 @@ PICTURES = "https://raw.githubusercontent.com/SIITec-Hackathon-2026/round2/main/
 STYLE = STYLE.replace("</style>", f"""
 .siitec .seg.src button{{padding:0 8px!important}}
 .siitec .seg.src button::before{{margin-right:0!important}}
-.siitec .livebox{{position:relative;flex:none;width:100%}}
+.siitec .livebox{{position:relative;flex:none;width:100%;overflow:hidden!important}}
 .siitec .livebox > .widget-html,.siitec .livebox > .widget-html > .widget-html-content{{width:100%}}
 .siitec .live .vb img.pic{{display:none;max-width:100%;max-height:{LIVE_H}px}}
 .siitec .live.pics .vb video{{display:none}}
