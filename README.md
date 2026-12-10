@@ -5,7 +5,7 @@
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SIITec-Hackathon-2026/round2/blob/main/round2.ipynb)
 
 เปิด `round2.ipynb` → กด ▶ ที่เซลล์เดียวของโน้ตบุ๊ก ได้หน้าจอแบบ editor เหมือนรอบคัดเลือก:
-ซ้ายมีแท็บ **วิธีใช้** กับสองไฟล์ `prompts.txt` (สิ่งที่ให้ AI หา) และ `script.py` (`my_filter`, `my_control`, `my_draw`) ·
+ซ้ายมีแท็บ **วิธีใช้** กับสองไฟล์ `prompts.txt` (สิ่งที่ให้ AI หา) และ `script.py` (`my_preprocess`, `my_filter`, `my_control`, `my_draw`) ·
 ขวาคือภาพสดจากกล้อง (ดู **ต่อเนื่อง** หรือ **ถ่ายทีละภาพ**) + แผงทดสอบ Arduino · ล่างคือผลและข้อผิดพลาด · กด **Run** หรือ Ctrl+Enter
 
 ### ตรวจเครื่องก่อนวันงาน
@@ -84,6 +84,7 @@ Mac / Linux: `python3 -m venv .venv && .venv/bin/pip install torch torchvision -
 | ไม่เจอ Arduino | ใช้สาย USB ที่ส่งข้อมูลได้ (สายชาร์จอย่างเดียวใช้ไม่ได้) · บอร์ดชิป CH340 บน Windows อาจต้องลงไดรเวอร์ CH340 · ดูเลขพอร์ตใน Device Manager > Ports แล้วใส่เอง `open_arduino("COM3")` |
 | เปิดพอร์ตไม่ได้ | ปิด Serial Monitor ของ Arduino IDE และ notebook อื่นที่เปิดพอร์ตค้าง หรือ `ard.close()` ตัวเก่า |
 | เปิดกล้องไม่ได้ | ปิด Zoom / Teams / แอป Camera · กล้องตัวที่สองใช้ `open_camera(1)` |
+| สายกล้องหรือ Arduino หลุด | เสียบกลับ หน้าจอต่อให้เองในไม่กี่วินาที (ไฟสถานะเหนือภาพกลับเป็นสีเขียว) ไม่ต้องรันเซลล์ใหม่ · มีกล้อง USB หน้าจอเลือกกล้อง USB ก่อนกล้องในเครื่อง |
 | บอร์ดตอบ `ERR` หรือ `TIMEOUT` | ลงโปรแกรม `siitec_arduino.ino` ใหม่ · เช็กว่าคำสั่งสะกดถูก |
 | AI ช้ามาก | ไม่มีการ์ดจอ NVIDIA: ใช้ `cam.read(320)` และไม่ต้องให้ AI ดูทุกรอบ หรือใช้ GPU ของ Colab |
 | Colab: Permission denied / permissions policy | กด Accept ที่กล่องที่ Colab ถาม แล้วรันเซลล์ใหม่ |

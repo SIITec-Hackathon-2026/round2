@@ -45,6 +45,11 @@ class _LocalCamera:
     def __init__(self, index, width, height):
         import cv2
         self._cv2 = cv2
+        if index is None:                     # the camera on a cable first, the laptop's own if there is none
+            index, self.name, self.external = pick_camera()
+        else:
+            self.name, self.external = f"camera {index}", None
+        self.index = index
         api = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
         self._cap = cv2.VideoCapture(index, api)
         if not self._cap.isOpened():
@@ -52,7 +57,7 @@ class _LocalCamera:
                                f"หรือลอง open_camera({index + 1})")
         self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
         self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
-        self._frame, self._new = None, threading.Event()
+        self._frame, self._new, self._t = None, threading.Event(), time.time()
         self._run = True
         self._thread = threading.Thread(target=self._grab, daemon=True)
         self._thread.start()
@@ -64,23 +69,85 @@ class _LocalCamera:
         while self._run:
             ok, f = self._cap.read()
             if ok:
-                self._frame = f
+                self._frame, self._t = f, time.time()
                 self._new.set()
             else:
                 time.sleep(0.01)
 
     def read(self, width=None):
         self._new.clear()
-        self._new.wait(1)                     # the next frame, not one already shown
+        if not self._new.wait(1) and not self.alive:   # the next frame, not one already shown
+            raise RuntimeError("กล้องไม่ส่งภาพมา (สายหลุด?)")
         f = self._cv2.cvtColor(self._frame, self._cv2.COLOR_BGR2RGB)
         if width and width != f.shape[1]:
             f = self._cv2.resize(f, (width, round(f.shape[0] * width / f.shape[1])), interpolation=self._cv2.INTER_AREA)
         return f
 
+    @property
+    def alive(self):
+        """False when no picture came for 2 seconds (the cable came out)."""
+        return self._run and time.time() - self._t < 2
+
     def close(self):
         self._run = False
         self._thread.join(1)
         self._cap.release()
+
+
+_INSIDE = ("integrated", "built-in", "builtin", "facetime", "internal", " ir ", "infrared", "hello")
+
+
+def list_cameras():
+    """[(index, name, on_a_cable)] of the cameras on this computer. on_a_cable is True for a camera plugged
+    into a USB port, False for the laptop's own, None when this computer cannot tell."""
+    cams = []
+    if sys.platform.startswith("linux"):
+        import glob
+        for d in sorted(glob.glob("/sys/class/video4linux/video*"), key=lambda d: int(d.rsplit("video", 1)[1])):
+            try:
+                if open(d + "/index").read().strip() != "0":    # the other nodes of a camera (metadata)
+                    continue
+                name = open(d + "/name").read().strip()
+                usb = os.path.dirname(os.path.realpath(d + "/device"))
+                rem = open(usb + "/removable").read().strip() if os.path.exists(usb + "/removable") else "unknown"
+            except OSError:
+                continue
+            inside = rem == "fixed" or any(w in f" {name.lower()} " for w in _INSIDE)
+            cams.append((int(d.rsplit("video", 1)[1]), name, not inside))
+    elif sys.platform == "win32":
+        import subprocess
+        # a device that is part of the PC itself has the "local machine" container id
+        ps = ("Get-PnpDevice -PresentOnly -Class Camera,Image -ErrorAction SilentlyContinue | ForEach-Object {"
+              " $c=(Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_ContainerId).Data;"
+              " $_.FriendlyName + '|' + $c }")
+        try:
+            out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
+                                 timeout=10, creationflags=0x08000000).stdout
+        except Exception:
+            out = ""
+        for line in out.splitlines():
+            if "|" not in line:
+                continue
+            name, cid = line.rsplit("|", 1)
+            if any(w in f" {name.lower()} " for w in (" ir ", "infrared", "hello")):
+                continue
+            inside = "ffffffffffff" in cid.lower() or any(w in f" {name.lower()} " for w in _INSIDE)
+            cams.append((len(cams), name.strip(), not inside))
+    return cams
+
+
+def pick_camera():
+    """(index, name, on_a_cable): a camera on a USB cable if there is one, else the first camera."""
+    cams = list_cameras()
+    if sys.platform == "win32" and any(c[2] for c in cams) and len(cams) > 1:
+        # Windows numbers its cameras in its own order: the laptop's own is nearly always 0, a camera
+        # plugged in later comes after it, so take the last one
+        i = len(cams) - 1
+        return i, next(c[1] for c in cams if c[2]), True
+    for c in cams:
+        if c[2]:
+            return c
+    return cams[0] if cams else (0, "camera 0", None)
 
 
 KNOWN_USB = {0x2341: "Arduino", 0x2A03: "Arduino", 0x1A86: "CH340", 0x0403: "FTDI", 0x10C4: "CP210x"}
@@ -136,9 +203,25 @@ _JS = r"""
 (() => {
   if (window.__siitec) return 'ready';
   const S = window.__siitec = { lines: [], waiters: [], buf: '' };
+  const INSIDE = /integrated|built-?in|facetime|internal|front|\bir\b|infrared|hello/i;
+  // the camera on a USB cable first, the laptop's own if there is none (labels need the camera allowed once)
+  const bestCam = async () => {
+    const ds = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.deviceId);
+    if (!ds.length) return null;
+    const ext = ds.filter(d => !INSIDE.test(d.label));
+    const d = (ext.length === ds.length && ds.length > 1) ? ds[ds.length - 1] : (ext[0] || ds[0]);
+    return { id: d.deviceId, ext: ext.includes(d) };
+  };
   S.camera = async (w, h) => {
     if (S.video) return 'OK';
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: w, height: h } });
+    let stream = await navigator.mediaDevices.getUserMedia({ video: { width: w, height: h } });
+    try {
+      const b = await bestCam(), id = stream.getVideoTracks()[0].getSettings().deviceId;
+      if (b && b.id !== id) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = await navigator.mediaDevices.getUserMedia({ video: { width: w, height: h, deviceId: { exact: b.id } } });
+      }
+    } catch (e) {}
     const v = S.video = document.createElement('video');
     v.muted = true; v.playsInline = true; v.srcObject = stream;
     v.style.cssText = 'position:absolute;width:1px;height:1px;opacity:0';
@@ -321,8 +404,9 @@ class _ColabArduino:
 
 # ------------------------------------------------------------------ what you use
 
-def open_camera(index=0, width=640, height=480):
-    """Open the webcam. cam.read() -> numpy RGB picture; cam.read(320) makes it 320 pixels wide (faster)."""
+def open_camera(index=None, width=640, height=480):
+    """Open the webcam: a camera on a USB cable first, the laptop's own if there is none (or give its number,
+    open_camera(1)). cam.read() -> numpy RGB picture; cam.read(320) makes it 320 pixels wide (faster)."""
     return (_ColabCamera if ON_COLAB else _LocalCamera)(index, width, height)
 
 

@@ -34,8 +34,8 @@ import siitec_io as sio
 
 AUTOSAVE = "siitec_round2_autosave.json"
 BROWSER_KEY = "siitec_round2_work"   # the same work kept in the browser: Colab hands out a new machine after a long idle
-EDITOR_H = 500        # height of a file in the editor, px
-LIVE_H = 330          # height of the camera picture, px
+EDITOR_H = 420        # height of a file in the editor, px (as round 1: the screen fits a laptop)
+LIVE_H = 270          # height of the camera picture, px
 DETECT_MIN = 0.05     # OWLv2 boxes below this never reach my_filter
 MAX_DETECTIONS = 50
 SENSORS = ["A0", "A1", "A2", "D2", "D3", "D6"]
@@ -320,6 +320,16 @@ import cv2
 THRESHOLD = 0.2      # กรอบที่ AI มั่นใจต่ำกว่านี้ ตัดทิ้ง (0 ถึง 1)
 
 
+def my_preprocess(image):
+    """ปรับภาพก่อนให้ AI ดู — เรียกทุกภาพที่ AI ดู (ไม่อยากปรับ: return image เฉย ๆ)
+    image  : ภาพจากกล้อง (numpy RGB  สูง x กว้าง x 3)
+    คืนค่า : ภาพที่ให้ AI ดู  ขาวดำก็ได้ · ย่อหรือตัดภาพ กรอบจะถูกย่อขยายกลับให้ตรงภาพจริงเอง
+    ตัวอย่าง:  return cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)                 # ขาวดำ
+              return cv2.convertScaleAbs(image, alpha=1.5, beta=10)           # เพิ่มความต่างและความสว่าง
+    """
+    return image
+
+
 def my_filter(image, detections):
     """เลือกกรอบที่จะเก็บ — เรียกทุกภาพที่ AI ดู
     image      : ภาพจากกล้อง (numpy RGB  สูง x กว้าง x 3)
@@ -356,13 +366,14 @@ def my_draw(image, found):
 GUIDE = """<div class="guide">
 <h3>หน้าจอนี้ทำอะไร</h3>
 <p>ทุกภาพจากกล้อง: AI ชื่อ <b>OWLv2</b> หาสิ่งที่ตรงกับคำใน <b>prompts.txt</b> →
-<code>my_filter</code> เลือกกรอบที่จะเก็บ → <code>my_control</code> สั่ง <b>Arduino</b> →
+(<code>my_preprocess</code> ปรับภาพก่อนได้) → <code>my_filter</code> เลือกกรอบที่จะเก็บ → <code>my_control</code> สั่ง <b>Arduino</b> →
 <code>my_draw</code> วาดผลบนภาพทางขวา</p>
 
 <h3>เริ่ม</h3>
 <ol>
 <li><b>prompts.txt</b> — พิมพ์สิ่งที่อยากให้ AI หา เป็นภาษาอังกฤษ บรรทัดละอย่าง เช่น <code>a red pen</code></li>
-<li><b>script.py</b> — แก้ <code>my_filter</code>, <code>my_control</code>, <code>my_draw</code> (มีตัวอย่างให้แก้ต่อ)</li>
+<li><b>script.py</b> — แก้ <code>my_preprocess</code>, <code>my_filter</code>, <code>my_control</code>, <code>my_draw</code> (มีตัวอย่างให้แก้ต่อ) ·
+  โหมด<b>ถ่ายทีละภาพ</b> ภาพที่ถ่ายคือภาพที่ AI เห็นหลัง <code>my_preprocess</code></li>
 <li>กด <b>Run</b> หรือ <b>Ctrl+Enter</b> — เริ่มทำงานด้วยโค้ดล่าสุด · แก้โค้ดแล้วกด Run อีกครั้งได้เลย ·
   <b>Stop</b> หยุด AI และหยุดสั่งบอร์ด (ภาพยังขึ้น)</li>
 </ol>
@@ -636,10 +647,15 @@ class LocalBoard:
 
     def send(self, cmd, log=True):
         with self.lock:
-            try:
-                r = self.ard.send(cmd)
-            except Exception as e:
-                r = f"ERR {e}"
+            if not self.ok:
+                r = "ไม่ได้ต่อ Arduino"
+            else:
+                try:
+                    r = self.ard.send(cmd)
+                except Exception as e:            # the cable came out: the App finds the board again when it is back
+                    r = f"ERR {e}"
+                    self.ok = False
+                    self.close()
         if log:
             self.log.append((cmd, r))
         return r
@@ -697,6 +713,26 @@ class NoBoard:
 
 
 # ------------------------------------------------------------------ the AI loop
+
+def _as_picture(out):
+    """my_preprocess's answer as an RGB picture for the AI: (picture, None) or (None, the problem in Thai)."""
+    if out is None:
+        return None, "my_preprocess ไม่ได้ return ภาพ — ลืม return image หรือเปล่า"
+    a = np.asarray(out)
+    if a.ndim == 3 and a.shape[2] == 1:
+        a = a[:, :, 0]
+    if a.ndim == 2:                           # black and white: the AI wants three colour channels
+        a = np.stack([a] * 3, axis=2)
+    elif a.ndim == 3 and a.shape[2] == 4:
+        a = a[:, :, :3]
+    if a.ndim != 3 or a.shape[2] != 3 or min(a.shape[:2]) < 16:
+        return None, f"my_preprocess ต้อง return ภาพ (สูง x กว้าง x 3 หรือขาวดำ) แต่ได้ {'×'.join(map(str, a.shape)) or type(out).__name__}"
+    if a.dtype != np.uint8:
+        if np.issubdtype(a.dtype, np.floating) and a.size and float(np.nanmax(a)) <= 1.0:
+            a = a * 255
+        a = np.clip(np.nan_to_num(a), 0, 255).astype(np.uint8)
+    return np.ascontiguousarray(a), None
+
 
 class Brain:
     """OWLv2 and the team's code on the newest picture, in a thread of its own: the picture on the screen never
@@ -781,8 +817,21 @@ class Brain:
                 self.snap_after = None
                 prompts, fns = self.prompts, self.fns
             t = time.time()
+            seen = img                        # what the AI looks at: the team's my_preprocess, if any
+            if "my_preprocess" in fns:
+                out, ok = self._call("my_preprocess", img.copy())
+                if ok:
+                    seen, err = _as_picture(out)
+                    if err:
+                        self.errors["my_preprocess"] = err
+                        seen = img
             try:
-                dets = self.owl.detect(img, prompts, threshold=DETECT_MIN)[:MAX_DETECTIONS] if prompts else []
+                dets = self.owl.detect(seen, prompts, threshold=DETECT_MIN)[:MAX_DETECTIONS] if prompts else []
+                if seen.shape[:2] != img.shape[:2]:     # boxes back onto the camera picture
+                    sx, sy = img.shape[1] / seen.shape[1], img.shape[0] / seen.shape[0]
+                    for d in dets:
+                        x1, y1, x2, y2 = d["box"]
+                        d["box"] = [x1 * sx, y1 * sy, x2 * sx, y2 * sy]
                 self.errors.pop("AI", None)
             except Exception as e:
                 dets = []
@@ -816,8 +865,10 @@ class Brain:
                 self.loops += 1
                 if is_snap:
                     self.sent = {}            # every snapshot sends its commands, even the same as last time
-            if is_snap:
-                self.snap_img = self._draw(img, found)
+            if is_snap:                       # the snapshot shows the picture the AI saw
+                if seen.shape[:2] != img.shape[:2]:
+                    seen = cv2.resize(seen, (img.shape[1], img.shape[0]), interpolation=cv2.INTER_AREA)
+                self.snap_img = self._draw(seen, found)
                 self.snap_n += 1
             board = self.get_board()
             for c in cmds:
@@ -826,7 +877,14 @@ class Brain:
                     continue
                 if key:
                     self.sent[key] = c.upper()
-                board.send(c)
+                self.unsent(c, board.send(c))
+
+    def unsent(self, cmd, reply):
+        """A command the board did not take (cable out, no board) is sent again next time."""
+        if reply is not None and not str(reply).startswith("OK"):
+            key = _cmd_key(cmd)
+            if key and self.sent.get(key) == cmd.upper():
+                self.sent.pop(key, None)
 
     def draw(self, img):
         """The live picture: my_draw (or the built-in drawing) with the latest boxes; none in snapshot mode."""
@@ -867,18 +925,45 @@ COLAB_JS = r"""
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const S = { lines: [], waiters: [], buf: '', cam: 'wait', port: 'wait' };
   const say = t => { msg.textContent = t; };
-  // camera
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
-    const v = S.video = root.querySelector('video');   // the live picture: straight from the camera, never waits for Python
-    v.muted = true; v.playsInline = true; v.srcObject = stream;
-    await v.play();
-    S.canvas = document.createElement('canvas'); S.cam = 'ok';
-  } catch (e) {
-    S.cam = String(e.message || e);
-  }
+  // camera: the live picture comes straight from it and never waits for Python
+  const INSIDE = /integrated|built-?in|facetime|internal|front|\bir\b|infrared|hello/i;
+  // the camera on a USB cable first, the laptop's own if there is none (labels need the camera allowed once)
+  const bestCam = async () => {
+    const ds = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.deviceId);
+    if (!ds.length) return null;
+    const ext = ds.filter(d => !INSIDE.test(d.label));
+    const d = (ext.length === ds.length && ds.length > 1) ? ds[ds.length - 1] : (ext[0] || ds[0]);
+    return { id: d.deviceId, ext: ext.includes(d) };
+  };
+  const v = S.video = root.querySelector('video');
+  v.muted = true; v.playsInline = true; S.canvas = document.createElement('canvas');
+  const camOpen = async (id, ext) => {
+    S.camOpening = true;
+    try {
+      const size = { width: 640, height: 480 };
+      const stream = await navigator.mediaDevices.getUserMedia({ video: id ? { ...size, deviceId: { exact: id } } : size });
+      if (S.stream) S.stream.getTracks().forEach(t => t.stop());
+      S.stream = stream; v.srcObject = stream; await v.play();
+      const tr = stream.getVideoTracks()[0];
+      S.camId = tr.getSettings().deviceId; S.camExt = !!ext; S.camLabel = tr.label || ''; S.cam = 'ok';
+      tr.onended = () => { S.cam = 'lost'; };
+    } catch (e) { if (S.cam !== 'lost') S.cam = String(e.message || e); }
+    S.camOpening = false;
+  };
+  // plug and play: a camera that comes out is found again, a camera plugged in on a cable is taken over the laptop's
+  const camCheck = async () => {
+    if (S.camOpening) return;
+    let b = null;
+    try { b = await bestCam(); } catch (e) {}
+    const live = S.stream && S.stream.getVideoTracks()[0].readyState === 'live';
+    if (!b) { if (S.cam === 'ok' && !live) S.cam = 'lost'; return; }
+    if (!live || (b.id !== S.camId && b.ext && !S.camExt)) await camOpen(b.id, b.ext);
+  };
+  await camOpen(null, false);               // asks for the camera the first time; then the right one is chosen
+  if (S.cam === 'ok') await camCheck();
+  try { navigator.mediaDevices.addEventListener('devicechange', camCheck); } catch (e) {}
   // serial
-  const pump = async () => {
+  const pump = async (dev, gen) => {
     const dec = new TextDecoder();
     try {
       while (true) {
@@ -892,7 +977,11 @@ COLAB_JS = r"""
         }
       }
     } catch (e) {}
-    S.port = 'หลุด: เสียบสายใหม่แล้วรันเซลล์อีกครั้ง'; S.writer = null;
+    if (S.gen !== gen) return;               // the pump of an earlier opening (the same port object comes back)
+    S.writer = null; S.port = 'lost';         // the cable came out: plug() opens it again when it is back
+    try { S.reader.releaseLock(); } catch (e) {}
+    try { await dev.close(); } catch (e) {}
+    S.dev = null;
   };
   const line = ms => new Promise(res => {
     if (S.lines.length) return res(S.lines.shift());
@@ -901,19 +990,32 @@ COLAB_JS = r"""
     S.waiters.push(f);
   });
   const send = async (cmd, ms) => {
-    if (!S.writer) return 'ไม่ได้ต่อ Arduino';
+    if (!S.writer || S.port !== 'ok') return 'ไม่ได้ต่อ Arduino';   // also while a board is starting up
     S.lines = [];
     try { await S.writer.write(new TextEncoder().encode(cmd + '\n')); } catch (e) { return 'ERR ' + e.message; }
     return await line(ms);
   };
   const openPort = async p => {
+    if (S.opening || S.writer) return;
+    S.opening = true;
     try {
       await p.open({ baudRate: 9600 });
-      S.writer = p.writable.getWriter(); S.reader = p.readable.getReader(); pump();
-      S.port = 'ok'; pbtn.style.display = 'none';
+      const gen = S.gen = (S.gen || 0) + 1;
+      S.dev = p; S.buf = ''; S.lines = [];
+      S.writer = p.writable.getWriter(); S.reader = p.readable.getReader(); pump(p, gen);
+      pbtn.style.display = 'none';
       await line(3000);                      // an Uno restarts when its port opens, then says READY
-    } catch (e) { S.port = String(e.message || e); }
+      if (S.gen === gen && S.writer) S.port = 'ok';
+    } catch (e) { S.writer = null; if (S.port !== 'lost') S.port = String(e.message || e); }
+    S.opening = false;
   };
+  // plug and play: a board this page was allowed before is opened again as soon as it is plugged back in
+  const plug = async () => {
+    if (S.writer || S.opening) return;
+    try { const ps = await navigator.serial.getPorts(); if (ps.length) await openPort(ps[0]); } catch (e) {}
+  };
+  try { navigator.serial.addEventListener('connect', plug); } catch (e) {}
+  const plugTimer = setInterval(() => { if (!document.body.contains(root)) clearInterval(plugTimer); else { plug(); if (S.cam === 'ok' || S.cam === 'lost') camCheck(); } }, 2000);
   try {
     const ports = await navigator.serial.getPorts();
     if (ports.length) await openPort(ports[0]);
@@ -947,7 +1049,7 @@ COLAB_JS = r"""
     if (inflight >= 3) { await sleep(15); continue; }
     if (Date.now() - failed < 1000) { await sleep(200); continue; }   // Python did not answer: try again slowly
     let b64 = '';
-    if (S.cam === 'ok') {
+    if (S.cam === 'ok' && S.video.videoWidth) {
       const v = S.video, c = S.canvas;
       c.width = 640; c.height = Math.round(640 * v.videoHeight / v.videoWidth);
       c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
@@ -957,13 +1059,13 @@ COLAB_JS = r"""
     if (S.port === 'ok') for (const k of KEYS) { const r = (await send('READ ' + k, 500)).split(' '); sens[k] = (r.length === 2 && r[0] === k) ? parseInt(r[1]) : null; }
     const n = ++sent, rep = replies; replies = [];
     inflight++;
-    google.colab.kernel.invokeFunction(FN, [b64, sens, rep, S.cam, S.port], {})
+    google.colab.kernel.invokeFunction(FN, [b64, sens, rep, S.cam, S.port, (S.camExt ? 'usb' : 'inside') + '|' + (S.camLabel || '')], {})
       .then(res => apply(n, res.data['application/json']))
       .catch(e => { failed = Date.now(); say('ต่อกับ Python ไม่ได้ (Colab หลุด?) — รันเซลล์นี้ใหม่'); })
       .finally(() => { inflight--; });
     await sleep(b64 ? 60 : 300);
   }
-  if (S.video) S.video.srcObject.getTracks().forEach(t => t.stop());
+  if (S.stream) S.stream.getTracks().forEach(t => t.stop());
   try { await S.reader.cancel(); S.reader.releaseLock(); S.writer.releaseLock(); } catch (e) {}
 })();
 </script>
@@ -973,7 +1075,7 @@ _CURRENT = None   # the App on screen: a new one (the cell run again) closes the
 
 
 class App:
-    def __init__(self, camera=0, port=None, folder="."):
+    def __init__(self, camera=None, port=None, folder="."):
         global _CURRENT
         if _CURRENT is not None:
             _CURRENT.close()
@@ -1036,12 +1138,17 @@ class App:
         else:
             self.cam = step("เปิดกล้อง", lambda: sio.open_camera(camera), fatal=False)
             if self.cam is None:
-                self.cam_msg = "เปิดกล้องไม่ได้ — ดูข้อความด้านบน แล้วรันเซลล์นี้ใหม่"
+                self.cam_msg = "เปิดกล้องไม่ได้ — เสียบกล้องแล้วหน้าจอจะเปิดให้เอง"
+            self._camera = camera
+            threading.Thread(target=self._camera_watch, daemon=True).start()
             b = step("เชื่อมต่อ Arduino", lambda: LocalBoard(port), fatal=False)
             if b is not None:
                 self.board = b
             else:
                 self.board_msg = "ไม่ได้ต่อ Arduino"
+                lines.append(_ic("circle-help", "muted") + " เสียบ Arduino ทีหลังได้ หน้าจอจะต่อให้เอง")
+            self._port = port
+            threading.Thread(target=self._board_watch, daemon=True).start()
         lines.append("พร้อมแล้ว")
         show()
         self.brain = Brain(self.owl, lambda: self.board)
@@ -1101,7 +1208,7 @@ class App:
         try:
             ns = {"np": np, "cv2": cv2, "time": time, "print": printed.print, "__name__": "script"}
             exec(compile(self.script_area.value, "<script>", "exec"), ns)
-            fns = {k: ns[k] for k in ("my_filter", "my_control", "my_draw") if callable(ns.get(k))}
+            fns = {k: ns[k] for k in ("my_preprocess", "my_filter", "my_control", "my_draw") if callable(ns.get(k))}
             for k in ("my_filter", "my_control", "my_draw"):
                 if k not in fns:
                     self.problems.append(f"script.py ไม่มี def {k}")
@@ -1164,16 +1271,66 @@ class App:
                 continue
             try:
                 img = self.cam.read()
+                self.cam_msg = ""
                 shown = self._frame(img)
                 self.image.value = _jpeg(shown)
                 if self.brain.snap_n != self._snap_shown and self.brain.snap_img is not None:
                     self._snap_shown = self.brain.snap_n
                     self.snap_image.value = _jpeg(self.brain.snap_img)
             except Exception as e:
-                self.cam_msg = f"กล้องหยุดส่งภาพ: {e}"
+                self.cam_msg = "กล้องหลุด — เสียบสายกลับ แล้วหน้าจอจะเปิดให้เอง"
                 time.sleep(0.5)
             self._sensors_now()
             self._panels()
+
+    def _camera_watch(self):
+        """On this computer: plug and play for the camera. One that stops sending is opened again (or another
+        one), and a camera plugged in on a USB cable is taken over the laptop's own (when no number was given)."""
+        every = 5 if sys.platform == "win32" else 2      # asking Windows for its cameras takes a moment
+        while self.alive:
+            time.sleep(every)
+            cam = self.cam
+            try:
+                if cam is not None and cam.alive:
+                    if self._camera is not None or cam.external is not False:
+                        continue
+                    best = sio.pick_camera()
+                    if not best[2] or best[0] == cam.index:
+                        continue
+                new = sio.open_camera(self._camera)
+            except Exception:
+                if cam is not None and not cam.alive:
+                    self.cam_msg = "กล้องหลุด — เสียบสายกลับ แล้วหน้าจอจะเปิดให้เอง"
+                continue
+            if not self.alive:
+                new.close()
+                return
+            self.cam, self.cam_msg = new, ""
+            if cam is not None:
+                cam.close()
+            self._panels(force=True)
+
+    def _board_watch(self):
+        """On this computer: plug and play. When the board is not there (never was, or its cable came out),
+        look for it every 2 seconds and open it when it comes back."""
+        while self.alive:
+            time.sleep(2)
+            if self.board.ok or not self.alive:
+                continue
+            try:
+                from serial.tools import list_ports as lp
+                if self._port is None and not any(p.vid in sio.KNOWN_USB for p in lp.comports()):
+                    continue
+                b = LocalBoard(self._port)
+            except Exception:
+                continue
+            if not self.alive:
+                b.close()
+                return
+            b.log = self.board.log
+            self.board, self.board_msg = b, ""
+            self.brain.sent = {}              # the board restarted: send the team's commands again
+            self._panels(force=True)
 
     def _sensors_now(self):
         """The sensor row of the panel, read once a second."""
@@ -1181,25 +1338,32 @@ class App:
             self._last_sensors = time.time()
             self.sensor_values = {k: self.board.read(k) for k in SENSORS}
 
-    def _colab_frame(self, b64, sens, replies, cam, port):
+    def _colab_frame(self, b64, sens, replies, cam, port, kind=""):
         """Colab: the page's loop calls this with a picture, the sensors and the replies to the last commands."""
         from IPython.display import JSON
         if not self.alive:
             return JSON(None)
-        self.cam_state, self.port_state = cam, port
+        if port == "ok" and self.port_state != "ok":
+            self.brain.sent = {}              # the board (re)connected and restarted: send the commands again
+        self.cam_state, self.port_state, self.cam_kind = cam, port, kind
         self.board.ok = port == "ok"
         self.board.values = {k: v for k, v in (sens or {}).items()}
         if self.board.values:
             self.sensor_values = dict(self.board.values)
         for c, r in replies or []:
             self.board.log.append((c, r))
+            self.brain.unsent(c, r)
         out, msg = "", ""
-        if cam != "ok":
+        if cam == "lost":
+            msg = "กล้องหลุด — เสียบสายกลับ แล้วหน้าจอจะเปิดให้เอง"
+        elif cam != "ok":
             msg = (f"เปิดกล้องไม่ได้: {cam} — ถ้ามีกล่อง \"This cell is requesting browser permissions\" กด Accept "
                    "แล้วรันเซลล์นี้ใหม่ (เปิด Colab ด้วย Chrome หรือ Edge)") if cam != "wait" else "กำลังเปิดกล้อง…"
         elif port == "perm" or "permissions policy" in port:
             msg = ("Colab ยังไม่ได้รับอนุญาตให้ใช้พอร์ต USB: ถ้ามีกล่อง \"This cell is requesting browser permissions\" "
                    "กด Accept แล้วรันเซลล์นี้ใหม่")
+        elif port == "lost":
+            msg = "Arduino หลุด — เสียบสายกลับ แล้วหน้าจอจะต่อให้เอง"
         elif port not in ("ok", "none", "wait"):
             msg = f"Arduino: {port}"
         if b64:
@@ -1220,12 +1384,23 @@ class App:
         def chip(state, text):
             cls = "on" if state == "ok" else ("wait" if state in ("wait", "none") else "off")
             return f'<span><i class="dot {cls}"></i>{text}</span>'
-        cam = chip(self.cam_state if self.colab else ("ok" if self.cam else "off"), "กล้อง")
         if self.colab:
-            ard = chip(self.port_state, "Arduino" if self.port_state != "none" else "Arduino: กดเชื่อมต่อ")
+            kind = getattr(self, "cam_kind", "")
+        else:
+            kind = {True: "usb", False: "inside"}.get(getattr(self.cam, "external", None), "")
+        kind, _, label = (kind or "").partition("|")
+        if not self.colab and self.cam is not None:
+            label = self.cam.name
+        cam_ok = self.cam_state if self.colab else ("ok" if self.cam and self.cam.alive else "off")
+        cam = chip(cam_ok, {"usb": "กล้อง USB", "inside": "กล้องในเครื่อง"}.get(kind, "กล้อง") if cam_ok in ("ok", "wait")
+                   else ("กล้องหลุด" if (self.cam is not None or cam_ok == "lost") else "ไม่มีกล้อง"))
+        if label:
+            cam = cam.replace("<span>", f'<span title="{html.escape(label)}">', 1)
+        if self.colab:
+            ard = chip(self.port_state, {"none": "Arduino: กดเชื่อมต่อ", "lost": "Arduino หลุด"}.get(self.port_state, "Arduino"))
         else:
             ard = chip("ok" if self.board.ok else "off", f"Arduino {html.escape(self.board.name)}" if self.board.ok
-                       else "ไม่ได้ต่อ Arduino")
+                       else ("Arduino หลุด" if isinstance(self.board, LocalBoard) else "ไม่ได้ต่อ Arduino"))
         ai = chip("ok" if self.device != "CPU" else "wait", "AI: GPU" if self.device != "CPU" else "AI: CPU")
         ai = ai.replace("<span>", f'<span title="{html.escape(self.device)}">', 1)
         return f'<div class="chips">{cam}{ard}{ai}</div>'
