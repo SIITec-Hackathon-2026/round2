@@ -329,8 +329,8 @@ def _button(text, primary=False, icon=None):
 
 PROMPTS_TEMPLATE = """# สิ่งที่ให้ AI หา: ภาษาอังกฤษ บรรทัดละอย่าง
 # หลัง # = หมายเหตุ ไม่ถูกใช้
-a human face
-a cup
+a speaker grille
+a circuit board
 """
 
 SCRIPT_TEMPLATE = '''import time
@@ -362,14 +362,18 @@ def my_filter(image, detections):
 
 
 def my_control(found, sensors):
-    """สั่ง Arduino จากสิ่งที่ AI เจอ — เรียกต่อจาก my_filter ทุกภาพ
-    found   : กรอบที่ my_filter เก็บไว้
+    """ตัดสิน OK / NG แล้วสั่งไฟ Arduino — เรียกต่อจาก my_filter ทุกภาพ
+    found   : กรอบที่ my_filter เก็บไว้ (แต่ละกรอบมี "label" "score" "box" และค่าที่ my_filter ใส่เพิ่ม)
     sensors : ค่าจากบอร์ด  sensors["A0"] ปุ่มหมุน 0-1023 · sensors["D2"] ปุ่มกด 0/1 ...
-    คืนค่า  : list ของคำสั่ง เช่น ["LED R 1", "SERVO 90"]  (คำสั่งเดิมซ้ำ ไม่ส่งซ้ำ ยกเว้น BUZZ)
+    คืนค่า  : list ของคำสั่ง (คำสั่งเดิมซ้ำ ไม่ส่งซ้ำ)
+    รหัสไฟ  : OK  ไฟแดงดับ "LED R 0" + "RGB 0 255 0" (เขียว)
+              NG  ไฟแดงติด "LED R 1" + RGB บอกชิ้นที่หาย: ตะแกรงเซนเซอร์ 255 0 0 · ชิป IC 0 0 255
+                  trimpot / หลอด IR 255 255 0 · ช่อง micro USB 255 0 255
     """
-    if found:                           # เจอ: ไฟแดงติด ไฟน้ำเงินดับ
-        return ["LED R 1", "LED B 0"]
-    return ["LED R 0", "LED B 1"]       # ไม่เจอ: ไฟน้ำเงินติด
+    grilles = [d for d in found if d["label"] == "a speaker grille"]
+    if len(grilles) >= 2:                       # ตัวอย่างเท่านั้น: ดูแค่ตะแกรง 2 อัน (ยังไม่พอสำหรับโจทย์จริง)
+        return ["LED R 0", "RGB 0 255 0"]       # OK
+    return ["LED R 1", "RGB 255 0 0"]           # NG
 
 
 def my_draw(image, found):
@@ -385,6 +389,18 @@ def my_draw(image, found):
 '''
 
 GUIDE = """<div class="guide">
+<h3>โจทย์รอบชิง</h3>
+<p>ภาพแผงวงจร 4 แบบ: ตัดสินว่าชิ้นส่วน<b>ครบ (OK)</b> หรือ<b>ขาด (NG)</b> แล้วบอกด้วยไฟบน Arduino ·
+ฝึกกับรูปตัวอย่าง 20 รูป (ปุ่มรูปภาพเหนือภาพ) · วันแข่งกรรมการวางกระดาษที่พิมพ์ใต้กล้อง</p>
+<table class="dbg">
+<tr><th>ผล</th><th>ไฟแดง</th><th>ไฟ RGB</th></tr>
+<tr><td>OK ชิ้นส่วนครบ</td><td><code>LED R 0</code></td><td><code>RGB 0 255 0</code> เขียว</td></tr>
+<tr><td>NG ตะแกรงเซนเซอร์อัลตราโซนิกหาย</td><td><code>LED R 1</code></td><td><code>RGB 255 0 0</code> แดง</td></tr>
+<tr><td>NG ชิป IC หาย (หลังบอร์ดอัลตราโซนิก)</td><td><code>LED R 1</code></td><td><code>RGB 0 0 255</code> น้ำเงิน</td></tr>
+<tr><td>NG trimpot สีฟ้า หรือหลอด IR หาย</td><td><code>LED R 1</code></td><td><code>RGB 255 255 0</code> เหลือง</td></tr>
+<tr><td>NG ช่อง micro USB หาย</td><td><code>LED R 1</code></td><td><code>RGB 255 0 255</code> ม่วง</td></tr>
+</table>
+
 <h3>หน้าจอนี้ทำอะไร</h3>
 <p>ทุกภาพจากกล้อง: AI ชื่อ <b>OWLv2</b> หาสิ่งที่ตรงกับคำใน <b>prompts.txt</b> →
 (<code>my_preprocess</code> ปรับภาพก่อนได้) → <code>my_filter</code> เลือกกรอบที่จะเก็บ → <code>my_control</code> สั่ง <b>Arduino</b> →
@@ -399,7 +415,7 @@ GUIDE = """<div class="guide">
   <b>Stop</b> หยุด AI และหยุดสั่งบอร์ด (ภาพยังขึ้น)</li>
 </ol>
 
-<h3>คำสั่ง Arduino</h3>
+<h3>คำสั่ง Arduino (รอบนี้ใช้ไฟ LED และไฟ RGB)</h3>
 <table class="dbg">
 <tr><th>คำสั่ง</th><th>ทำอะไร</th></tr>
 <tr><td><code>LED R 1</code> · <code>LED B 0</code></td><td>ไฟแดง / ไฟน้ำเงิน ติด 1 ดับ 0</td></tr>
@@ -419,6 +435,11 @@ GUIDE = """<div class="guide">
 <li>เหนือภาพมีสองแบบ: <b>ต่อเนื่อง</b> AI ดูภาพไปเรื่อย ๆ · <b>ทีละภาพ</b> AI ดูเฉพาะตอนกดปุ่ม <b>ถ่าย</b> ภาพสดยังขึ้นให้เล็ง ผลของภาพที่ถ่ายขึ้นข้าง ๆ และคำสั่งถูกส่งทุกครั้งที่ถ่าย</li>
 <li>AI ช้า (ไม่มีการ์ดจอ หรือบน Colab): ภาพสดยังลื่น กรอบที่เห็นมาจากภาพที่ AI ดูล่าสุด ค้างไว้จนผลใหม่มา</li>
 <li>แก้พังไม่ต้องกลัว: ข้อผิดพลาดขึ้นในแถบ Output พร้อมเลขบรรทัด · ปุ่ม <b>โค้ดตั้งต้น</b> เอา script.py แบบแรกกลับมา</li>
+<li>แต่ละกรอบได้คำเดียว คือคำที่คะแนนสูงสุด คำใน prompts.txt จึงแย่งกรอบกันได้ · ชิ้นเล็ก ๆ AI อาจหาไม่เจอ ลองให้ AI หาตัวบอร์ด
+  แล้วใช้ numpy / OpenCV ดูภาพในกรอบนั้นเอง</li>
+<li><code>my_filter</code> ใส่ค่าเพิ่มในกรอบได้ เช่น <code>d["bright"] = ...</code> แล้วใช้ต่อใน <code>my_control</code> ได้</li>
+<li><code>my_preprocess</code> ตัดเฉพาะส่วน: <code>return image[y0:y1, x0:x1], x0, y0</code> กรอบจะถูกเลื่อนกลับให้ตรงภาพจริง</li>
+<li>เช็กกับรูปฝึกให้ครบทั้ง 20 รูป และลองกับกระดาษที่พิมพ์ด้วย (แสงจริงต่างจากรูป)</li>
 </ul>
 
 <h3>บันทึกงาน</h3>
