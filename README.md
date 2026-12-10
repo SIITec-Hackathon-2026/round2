@@ -50,6 +50,13 @@ screen.show(draw(img, found))
 | `READ A0` | อ่านขาแอนะล็อก (A0 ปุ่มหมุน, A1 แสง, A2 อุณหภูมิ) | `A0 512` |
 | `READ D2` | อ่านขาดิจิทัล (D2 D3 ปุ่มกด, D6 อินฟราเรด) | `D2 1` |
 
+## ลงโปรแกรมให้ Arduino (ครั้งเดียวต่อบอร์ด)
+
+1. ติดตั้ง [Arduino IDE](https://www.arduino.cc/en/software) แล้วเปิดไฟล์ `siitec_arduino/siitec_arduino.ino`
+2. เสียบบอร์ด เลือก **Tools > Board > Arduino Uno** และ **Tools > Port** (พอร์ตของบอร์ด)
+3. กด **Upload** (ลูกศรขวา) รอจนขึ้น Done uploading แล้ว**ปิด Arduino IDE** (ถ้าเปิดค้างไว้ notebook จะเปิดพอร์ตไม่ได้)
+4. ตรวจด้วย `check.ipynb` หรือกดปุ่มไฟในแผงทดสอบ Arduino บนหน้าจอ
+
 ## แบบที่ 1: Colab
 
 กดปุ่ม **Open in Colab** ด้านบน **ด้วย Chrome หรือ Edge** (Safari/Firefox ใช้พอร์ต USB ไม่ได้)
