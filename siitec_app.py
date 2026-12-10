@@ -1288,7 +1288,7 @@ class App:
         self.pic_i = i % len(self.pics)
         p = self.pics[self.pic_i]
         self.pic_img = cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2RGB)
-        self.pic_label.value = f"{p.stem}  ·  {self.pic_i + 1}/{len(self.pics)}"
+        self.pic_label.value = f"{p.stem.replace('_', ' ')}  ·  {self.pic_i + 1}/{len(self.pics)}"
         self.brain.set_mode(self.mode)       # drop the boxes of the last picture
 
     def _set_source(self, src):
