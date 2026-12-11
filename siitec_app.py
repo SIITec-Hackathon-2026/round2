@@ -273,6 +273,8 @@ STYLE = STYLE.replace("</style>", """
 .siitec .found{font-family:'JetBrains Mono','Sarabun',monospace;font-size:12.5px;line-height:20px}
 .siitec .found div{display:flex;gap:8px;align-items:center;white-space:nowrap}
 .siitec button.run-btn:disabled{opacity:.6}
+.siitec button.busy:disabled{opacity:.85}
+.siitec button.busy::before{animation:siitec-spin 1s linear infinite}
 </style>""" % (LIVE_H, LIVE_H, LIVE_H, LIVE_H, LIVE_H))
 
 ASSETS = "https://raw.githubusercontent.com/SIITec-Hackathon-2026/round2/main/assets/"
@@ -312,7 +314,7 @@ HEADER = (f'<div class="hdr">{_logo("kmitl.png", "KMITL")}{_logo("siitec.png", "
 BUTTON_ICONS = {"run-btn": "play", "ic-stop": "square", "ic-save": "save", "ic-open": "folder-open",
                 "ic-reset": "rotate-ccw", "ic-send": "send", "ic-bell": "bell", "ic-usb": "usb",
                 "ic-snap": "camera", "ic-cam": "camera", "ic-pic": "image", "ic-prev": "chevron-left",
-                "ic-next": "chevron-right"}
+                "ic-next": "chevron-right", "busy": "loader-circle"}
 STYLE = STYLE.replace("</style>", "\n".join(_icon_css(c, n) for c, n in BUTTON_ICONS.items()) + "\n</style>")
 
 
@@ -893,6 +895,7 @@ class Brain:
         self.printed = _Printed()
         self.ai_ms, self.loops, self.sent = None, 0, {}
         self.mode, self.snap_after, self.snap_img, self.snap_n = "live", None, None, 0
+        self.req, self.pending = 0, 0.0   # the newest request (Run / snapshot) and since when it waits for the AI
         self.thread = threading.Thread(target=self._work, daemon=True)
         self.thread.start()
 
@@ -901,12 +904,15 @@ class Brain:
             self.prompts, self.fns, self.printed = prompts, fns, printed
             self.errors, self.found, self.n_dets, self.loops, self.sent = {}, [], 0, 0, {}
             self.running = True
+            self.req += 1
+            self.pending = time.time() if self.mode == "live" else 0.0
             self.cv.notify_all()
 
     def stop(self):
         with self.cv:
             self.running = False
             self.found = []
+            self.pending = 0.0
 
     def close(self):
         with self.cv:
@@ -917,13 +923,21 @@ class Brain:
         """'live' = the AI looks at every newest picture; 'snap' = only at the picture after snap()."""
         with self.cv:
             self.mode, self.snap_after, self.found = mode, None, []
+            self.pending = 0.0
             self.cv.notify_all()
 
     def snap(self):
         """Snapshot mode: look once, at the next picture."""
         with self.cv:
             self.snap_after = self.frame_n
+            self.req += 1
+            self.pending = time.time()
             self.cv.notify_all()
+
+    @property
+    def busy(self):
+        """A Run or snapshot is still waiting for the AI (given up after 20 s: no picture came)."""
+        return bool(self.pending) and time.time() - self.pending < 20
 
     def _ready(self):
         if not self.running:
@@ -958,6 +972,7 @@ class Brain:
                 img, self.seen_n, read = self.frame, self.frame_n, self.read_sensor
                 is_snap = self.mode == "snap"
                 self.snap_after = None
+                req = self.req
                 prompts, fns = self.prompts, self.fns
             t = time.time()
             seen = img                        # what the AI looks at: the team's my_preprocess, if any
@@ -1032,6 +1047,8 @@ class Brain:
                     seen = cv2.resize(seen, (img.shape[1], img.shape[0]), interpolation=cv2.INTER_AREA)
                 self.snap_img = self._draw(seen, found)
                 self.snap_n += 1
+            if self.req == req:                # the answer to the newest Run / snapshot is on the screen
+                self.pending = 0.0
             board = self.get_board()
             for c in cmds:
                 key = _cmd_key(c)
@@ -1369,6 +1386,8 @@ class App:
     # ------------------------------------------------------------ Run / Stop
     def _press(self):
         """Read both files and (re)start the loop with them."""
+        if self.brain.busy:                   # pressed again before the AI answered the last press
+            return
         prompts, perr = parse_prompts(self.prompt_area.value)
         self.problems = [f"prompts.txt บรรทัด {n}: {m}" if n else f"prompts.txt: {m}" for n, m in perr]
         if not prompts:
@@ -1394,6 +1413,8 @@ class App:
         self.printed = printed
         self._lights_off()
         self.brain.start(prompts, fns, printed)
+        if self.source == "pics":             # the practice pictures: Run looks at the picture on the screen
+            self.brain.snap()
         self._set_running(True)
         self._autosave()
         self._panels(force=True)
@@ -1411,6 +1432,8 @@ class App:
                 self.board.send(c)
 
     def _set_mode(self, mode):
+        if mode == "live" and self.source == "pics":   # a still picture: one look is enough
+            return
         self.mode = mode
         self.brain.set_mode(mode)
         for m, b in self.mode_buttons.items():
@@ -1449,12 +1472,23 @@ class App:
         self.pic_img = cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2RGB)
         self.pic_label.value = f"{p.stem.replace('_', ' ')}  ·  {self.pic_i + 1}/{len(self.pics)}"
         self.brain.set_mode(self.mode)       # drop the boxes of the last picture
+        if self.brain.running:               # the AI looks at the new picture at once
+            self.brain.snap()
+            self._panels(force=True)
 
     def _set_source(self, src):
         if src == "pics" and not self._load_pics():
             self.file_msg.value = f'<span class="err">{_ic("circle-x")} ไม่มีรูปในโฟลเดอร์ pictures</span>'
             return
+        if src == "pics" and self.source != "pics":    # the practice pictures are still: snapshot only
+            self.cam_mode = self.mode
+            self._set_mode("snap")
         self.source = src
+        self.mode_buttons["live"].disabled = src == "pics"
+        self.mode_buttons["live"].tooltip = "รูปตัวอย่างเป็นภาพนิ่ง ใช้ได้แค่ทีละภาพ" if src == "pics" else ""
+        if src == "camera" and getattr(self, "cam_mode", None):
+            self._set_mode(self.cam_mode)
+            self.cam_mode = None
         for m, b in self.src_buttons.items():
             (b.add_class if m == src else b.remove_class)("on")
         self.picnav.layout.display = "" if src == "pics" else "none"
@@ -1467,9 +1501,15 @@ class App:
         self._panels(force=True)
 
     def _snap(self):
+        if self.brain.busy:
+            return
         if not self.brain.running:
             self._press()
+            if self.source == "pics":         # Run already asked for this picture
+                self._panels(force=True)
+                return
         self.brain.snap()
+        self._panels(force=True)
 
     def _set_running(self, on):
         self.stop_button.disabled = not on
@@ -1685,7 +1725,19 @@ class App:
         if value != self.output.value:
             self.output.value = value
 
-        state = (_ic("loader-circle", "spin") + " กำลังทำงาน") if b.running else (_ic("square") + " หยุดอยู่")
+        busy = b.busy
+        if busy:
+            state = _ic("loader-circle", "spin") + " AI กำลังดูภาพ…"
+        elif b.running and self.mode == "snap":
+            state = _ic("camera") + " พร้อม · กด ถ่าย" + (" หรือเปลี่ยนรูป" if self.source == "pics" else "")
+        elif b.running:
+            state = _ic("loader-circle", "spin") + " กำลังทำงาน"
+        else:
+            state = _ic("square") + " หยุดอยู่"
+        for btn in (self.run_button, self.snap_button):
+            if btn.disabled != busy:
+                btn.disabled = busy
+                (btn.add_class if busy else btn.remove_class)("busy")
         fps = "" if self.colab else (f"ภาพ {self.view_fps:.1f}/วินาที" if self.view_fps else "ภาพ –")
         ai = f"AI {b.ai_ms:.0f} ms/ภาพ" if (b.running and b.ai_ms) else ""
         bad = bool(problems)
