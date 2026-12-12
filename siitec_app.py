@@ -312,6 +312,7 @@ def _logo(name, text):
 HEADER = (f'<div class="hdr">{_logo("kmitl.png", "KMITL")}{_logo("siitec.png", "SIITec")}'
           '<span class="t1">SIITec Hackathon 2569</span><span class="t2">· รอบชิงชนะเลิศ</span></div>')
 
+CAMERA_FILE = ".siitec_camera"      # the camera number picked with สลับกล้อง on this computer
 BUTTON_ICONS = {"run-btn": "play", "ic-stop": "square", "ic-save": "save", "ic-open": "folder-open",
                 "ic-reset": "rotate-ccw", "ic-send": "send", "ic-bell": "bell", "ic-usb": "usb",
                 "ic-snap": "camera", "ic-cam": "camera", "ic-pic": "image", "ic-prev": "chevron-left",
@@ -1286,6 +1287,7 @@ class App:
         self.colab = sio.ON_COLAB
         self.id = uuid.uuid4().hex[:8]
         self.cam, self.board = None, NoBoard()
+        self._switching = False
         self.cam_msg, self.board_msg = "", ""
         self.alive = True
         box = _html()
@@ -1338,10 +1340,10 @@ class App:
             lines.append(_ic("circle-help", "muted") + " กล้องและ Arduino เปิดผ่านเบราว์เซอร์ในหน้าจอด้านล่าง"
                          " (ครั้งแรก Colab ถามสิทธิ์: กด <b>Accept</b> แล้วรันเซลล์นี้ใหม่)")
         else:
-            self.cam = step("เปิดกล้อง", lambda: sio.open_camera(camera), fatal=False)
+            self._camera = camera
+            self.cam = step("เปิดกล้อง", lambda: self._open_camera_first(camera), fatal=False)
             if self.cam is None:
                 self.cam_msg = "เปิดกล้องไม่ได้ — เสียบกล้องแล้วหน้าจอจะเปิดให้เอง"
-            self._camera = camera
             threading.Thread(target=self._camera_watch, daemon=True).start()
             b = step("เชื่อมต่อ Arduino", lambda: LocalBoard(port), fatal=False)
             if b is not None:
@@ -1574,12 +1576,61 @@ class App:
             self._sensors_now()
             self._panels()
 
+    def _open_camera_first(self, camera):
+        """The camera picked last time with สลับกล้อง (its number is kept in CAMERA_FILE), else the usual choice."""
+        if camera is None:
+            try:
+                saved = int((self.folder / CAMERA_FILE).read_text().strip())
+                cam = sio.open_camera(saved)
+                self._camera = saved
+                return cam
+            except Exception:
+                pass
+        return sio.open_camera(camera)
+
+    def _switch_camera(self):
+        """On this computer: open the next camera number (0-4, round), keep to it and remember it. A Mac does not
+        tell which camera is on a cable, so this is how a USB camera is chosen over the MacBook's."""
+        if self.colab or self._switching:
+            return
+        self._switching = True
+        self.cam_msg = "กำลังสลับกล้อง…"
+        self._panels(force=True)
+
+        def work():
+            try:
+                old = self.cam
+                cur = old.index if old is not None else -1
+                self.cam = None
+                if old is not None:
+                    old.close()                       # a camera can be open once: let it go before trying others
+                for k in range(1, 6):
+                    i = (cur + k) % 5
+                    try:
+                        new = sio.open_camera(i)
+                    except Exception:
+                        continue
+                    self.cam, self._camera, self.cam_msg = new, i, ""
+                    try:
+                        (self.folder / CAMERA_FILE).write_text(str(i))
+                    except OSError:
+                        pass
+                    break
+                else:
+                    self.cam_msg = "ไม่เจอกล้อง — เสียบกล้องแล้วกดสลับกล้องอีกครั้ง"
+            finally:
+                self._switching = False
+                self._panels(force=True)
+        threading.Thread(target=work, daemon=True).start()
+
     def _camera_watch(self):
         """On this computer: plug and play for the camera. One that stops sending is opened again (or another
         one), and a camera plugged in on a USB cable is taken over the laptop's own (when no number was given)."""
         every = 5 if sys.platform == "win32" else 2      # asking Windows for its cameras takes a moment
         while self.alive:
             time.sleep(every)
+            if self._switching:
+                continue
             cam = self.cam
             if (cam is None or not cam.alive) and self._camera is None and sys.platform.startswith("linux") \
                     and not sio.list_cameras():
@@ -1861,7 +1912,10 @@ class App:
         self.pic_label = _html("")
         self.picnav = W.HBox([prev, self.pic_label, nxt], layout=W.Layout(display="none"))
         self.picnav.add_class("picnav")
-        vbar = W.HBox([self.chips, W.HBox(layout=W.Layout(flex="1")), srcseg, seg, self.snap_button],
+        camswitch = _button("สลับกล้อง")
+        camswitch.on_click(lambda _: self._switch_camera())
+        camswitch.layout.display = "none" if self.colab else ""   # Colab has its own on the live picture
+        vbar = W.HBox([self.chips, W.HBox(layout=W.Layout(flex="1")), camswitch, srcseg, seg, self.snap_button],
                       layout=W.Layout(grid_gap="6px"))
         vbar.add_class("viewbar")
         if self.colab:
