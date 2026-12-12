@@ -8,7 +8,7 @@
 ซ้ายมีแท็บ **วิธีใช้** กับสองไฟล์ `prompts.txt` (สิ่งที่ให้ AI หา) และ `script.py` (`my_preprocess`, `my_filter`, `my_control`, `my_draw`) ·
 ขวาคือภาพสดจากกล้อง (ดู **ต่อเนื่อง** หรือ **ถ่ายทีละภาพ**) หรือ**รูปตัวอย่าง 20 รูป** (ปุ่มรูปภาพ ไม่ต้องมีกล้อง · ไฟล์พิมพ์ A4 เลขตรงกัน: [`pictures/print_A4.pdf`](pictures/print_A4.pdf) พิมพ์แบบ Actual size) + แผงทดสอบ Arduino · ล่างคือผลและข้อผิดพลาด · กด **Run** หรือ Ctrl+Enter
 
-คู่มือรอบชิงชนะเลิศ: [`manual_round2.pdf`](manual_round2.pdf)
+คู่มือรอบชิงชนะเลิศ: [`manual_round2.pdf`](manual_round2.pdf) · ติดตั้งบนเครื่องตัวเอง (Windows): [`install_windows.pdf`](install_windows.pdf)
 
 ### ตรวจเครื่องก่อนวันงาน
 
@@ -69,6 +69,8 @@ screen.show(draw(img, found))
 - เลือก Runtime > Change runtime type > T4 GPU
 
 ## แบบที่ 2: เครื่องตัวเอง (Windows)
+
+คู่มือมีภาพทีละขั้น: [`install_windows.pdf`](install_windows.pdf)
 
 ทำให้เสร็จ **ก่อนวันงาน** ต้องดาวน์โหลดราว 1.5 GB (มีการ์ดจอ NVIDIA ราว 4 GB) Wi-Fi ในงานไม่พอ
 
