@@ -238,6 +238,7 @@ STYLE = STYLE.replace("</style>", """
 .siitec .live .live-msg{position:absolute;left:0;right:0;bottom:0;padding:6px 10px;background:rgba(0,0,0,.65);color:#fff;font-size:13px}
 .siitec .live .live-msg:empty{display:none}
 .siitec .live button.live-port{position:absolute;top:30px;left:10px;background:var(--accent)!important;color:#fff!important;border:none!important}
+.siitec .live button.live-cam{position:absolute;top:30px;right:10px;background:rgba(0,0,0,.6)!important;color:#fff!important;border:1px solid rgba(255,255,255,.5)!important}
 .siitec .live .vb{position:relative;line-height:0;max-width:100%%;flex:none}
 .siitec .live .vb video{max-width:100%%;max-height:%dpx;display:block}
 .siitec .live .vb img.ovl{position:absolute;left:0;top:0;width:100%%;height:100%%;max-width:none;max-height:none}
@@ -1104,19 +1105,22 @@ COLAB_JS = r"""
   if (!root) return;
   const ovl = root.querySelector('img.ovl'), snap = root.querySelector('img.snap'), msg = root.querySelector('.live-msg'),
         pic = root.querySelector('img.pic'),
-        pbtn = root.querySelector('.live-port');
+        pbtn = root.querySelector('.live-port'), cbtn = root.querySelector('.live-cam');
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const S = { lines: [], waiters: [], buf: '', cam: 'wait', port: 'wait' };
   const say = t => { msg.textContent = t; };
   // camera: the live picture comes straight from it and never waits for Python
-  const INSIDE = /integrated|built-?in|facetime|internal|front|\bir\b|infrared|hello/i;
+  const INSIDE = /integrated|built-?in|facetime|internal|front|\bir\b|infrared|hello|macbook|imac|studio display|iphone|ipad|desk ?view|ในตัว|ด้านหน้า/i;
+  // a Mac names its own camera 'MacBook Air Camera' or, in Thai, 'กล้อง MacBook Air'; iPhone = Continuity Camera
   // the camera on a USB cable first, the laptop's own if there is none (labels need the camera allowed once)
   const bestCam = async () => {
     const ds = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.deviceId);
     if (!ds.length) return null;
     const ext = ds.filter(d => !INSIDE.test(d.label));
-    const d = (ext.length === ds.length && ds.length > 1) ? ds[ds.length - 1] : (ext[0] || ds[0]);
-    return { id: d.deviceId, ext: ext.includes(d) };
+    let saved = ''; try { saved = localStorage.getItem('siitec-camera') || ''; } catch (e) {}
+    const mine = saved && ds.find(d => d.label === saved);          // the camera picked with the switch button
+    const d = mine || ((ext.length === ds.length && ds.length > 1) ? ds[ds.length - 1] : (ext[0] || ds[0]));
+    return { id: d.deviceId, ext: !!mine || ext.includes(d), n: ds.length, all: ds };
   };
   const v = S.video = root.querySelector('video');
   v.muted = true; v.playsInline = true; S.canvas = document.createElement('canvas');
@@ -1139,8 +1143,20 @@ COLAB_JS = r"""
     let b = null;
     try { b = await bestCam(); } catch (e) {}
     const live = S.stream && S.stream.getVideoTracks()[0].readyState === 'live';
+    cbtn.style.display = (b && b.n > 1) ? 'block' : 'none';
     if (!b) { if (S.cam === 'ok' && !live) S.cam = 'lost'; return; }
     if (!live || (b.id !== S.camId && b.ext && !S.camExt)) await camOpen(b.id, b.ext);
+    cbtn.title = S.camLabel;
+  };
+  // more than one camera: the button takes the next one and remembers it (by name) for the next time
+  cbtn.onclick = async () => {
+    let b = null;
+    try { b = await bestCam(); } catch (e) {}
+    if (!b || b.n < 2 || S.camOpening) return;
+    const i = b.all.findIndex(d => d.deviceId === S.camId), d = b.all[(i + 1) %% b.all.length];
+    try { localStorage.setItem('siitec-camera', d.label); } catch (e) {}
+    await camOpen(d.deviceId, true);
+    cbtn.title = S.camLabel;
   };
   await camOpen(null, false);               // asks for the camera the first time; then the right one is chosen
   if (S.cam === 'ok') await camCheck();
@@ -1851,7 +1867,8 @@ class App:
         if self.colab:
             live = _html(f'<div class="live" data-id="{self.id}"><div class="half"><div class="vb"><video></video><img class="pic" alt=""><img class="ovl" alt=""></div></div>'
                          f'<img class="snap" alt="" src="data:image/jpeg;base64,{_BLACK}"><div class="tags"><span><b>สด</b></span><span><b>ภาพที่ถ่าย</b></span></div><div class="live-msg">กำลังเปิดกล้อง…</div>'
-                         f'<button class="live-port" style="display:none">เชื่อมต่อ Arduino</button></div>')
+                         f'<button class="live-port" style="display:none">เชื่อมต่อ Arduino</button>'
+                         f'<button class="live-cam" style="display:none">สลับกล้อง</button></div>')
             live.layout = W.Layout(height=f"{LIVE_H}px", flex="none")
             live = W.Box([live, self.picnav])
             live.add_class("livebox")

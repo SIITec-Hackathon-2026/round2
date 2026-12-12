@@ -203,14 +203,17 @@ _JS = r"""
 (() => {
   if (window.__siitec) return 'ready';
   const S = window.__siitec = { lines: [], waiters: [], buf: '' };
-  const INSIDE = /integrated|built-?in|facetime|internal|front|\bir\b|infrared|hello/i;
+  const INSIDE = /integrated|built-?in|facetime|internal|front|\bir\b|infrared|hello|macbook|imac|studio display|iphone|ipad|desk ?view|ในตัว|ด้านหน้า/i;
+  // a Mac names its own camera 'MacBook Air Camera' or, in Thai, 'กล้อง MacBook Air'; iPhone = Continuity Camera
   // the camera on a USB cable first, the laptop's own if there is none (labels need the camera allowed once)
   const bestCam = async () => {
     const ds = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.deviceId);
     if (!ds.length) return null;
     const ext = ds.filter(d => !INSIDE.test(d.label));
-    const d = (ext.length === ds.length && ds.length > 1) ? ds[ds.length - 1] : (ext[0] || ds[0]);
-    return { id: d.deviceId, ext: ext.includes(d) };
+    let saved = ''; try { saved = localStorage.getItem('siitec-camera') || ''; } catch (e) {}
+    const mine = saved && ds.find(d => d.label === saved);          // the camera picked with the switch button
+    const d = mine || ((ext.length === ds.length && ds.length > 1) ? ds[ds.length - 1] : (ext[0] || ds[0]));
+    return { id: d.deviceId, ext: !!mine || ext.includes(d), n: ds.length, all: ds };
   };
   S.camera = async (w, h) => {
     if (S.video) return 'OK';
