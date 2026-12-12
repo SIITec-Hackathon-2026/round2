@@ -8,6 +8,8 @@
 ซ้ายมีแท็บ **วิธีใช้** กับสองไฟล์ `prompts.txt` (สิ่งที่ให้ AI หา) และ `script.py` (`my_preprocess`, `my_filter`, `my_control`, `my_draw`) ·
 ขวาคือภาพสดจากกล้อง (ดู **ต่อเนื่อง** หรือ **ถ่ายทีละภาพ**) หรือ**รูปตัวอย่าง 20 รูป** (ปุ่มรูปภาพ ไม่ต้องมีกล้อง · ไฟล์พิมพ์ A4 เลขตรงกัน: [`pictures/print_A4.pdf`](pictures/print_A4.pdf) พิมพ์แบบ Actual size) + แผงทดสอบ Arduino · ล่างคือผลและข้อผิดพลาด · กด **Run** หรือ Ctrl+Enter
 
+คู่มือรอบชิงชนะเลิศ: [`manual_round2.pdf`](manual_round2.pdf)
+
 ### ตรวจเครื่องก่อนวันงาน
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SIITec-Hackathon-2026/round2/blob/main/check.ipynb)
