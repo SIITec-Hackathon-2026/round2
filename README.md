@@ -8,7 +8,7 @@
 ซ้ายมีแท็บ **วิธีใช้** กับสองไฟล์ `prompts.txt` (สิ่งที่ให้ AI หา) และ `script.py` (`my_preprocess`, `my_filter`, `my_control`, `my_draw`) ·
 ขวาคือภาพสดจากกล้อง (ดู **ต่อเนื่อง** หรือ **ถ่ายทีละภาพ**) หรือ**รูปตัวอย่าง 20 รูป** (ปุ่มรูปภาพ ไม่ต้องมีกล้อง · ไฟล์พิมพ์ A4 เลขตรงกัน: [`pictures/print_A4.pdf`](pictures/print_A4.pdf) พิมพ์แบบ Actual size) + แผงทดสอบ Arduino · ล่างคือผลและข้อผิดพลาด · กด **Run** หรือ Ctrl+Enter
 
-คู่มือรอบชิงชนะเลิศ: [`manual_round2.pdf`](manual_round2.pdf) · ติดตั้งบนเครื่องตัวเอง (Windows): [`install_windows.pdf`](install_windows.pdf)
+คู่มือรอบชิงชนะเลิศ: [`manual_round2.pdf`](manual_round2.pdf) · ติดตั้งบนเครื่องตัวเอง (Windows · Mac): [`install_windows.pdf`](install_windows.pdf)
 
 ### ตรวจเครื่องก่อนวันงาน
 
@@ -79,7 +79,7 @@ screen.show(draw(img, found))
 3. ดับเบิลคลิก **`setup.bat`** รอจนขึ้น `[OK] Done`
 4. ดับเบิลคลิก **`start.bat`** Jupyter จะเปิด `round2.ipynb` ในเบราว์เซอร์ กด ▶ · ตรวจเครื่องด้วย `check.ipynb` (เปิดจากแถบไฟล์ด้านซ้าย)
 
-Mac / Linux: `python3 -m venv .venv && .venv/bin/pip install torch torchvision -r requirements.txt && .venv/bin/jupyter lab round2.ipynb`
+Mac: แนะนำ Colab ด้วย Chrome (ดูหน้า Mac ใน [`install_windows.pdf`](install_windows.pdf)) · ติดตั้งบนเครื่อง Mac / Linux: `python3 -m venv .venv && .venv/bin/pip install torch torchvision -r requirements.txt && .venv/bin/jupyter lab round2.ipynb`
 
 ## ถ้ามีปัญหา
 
